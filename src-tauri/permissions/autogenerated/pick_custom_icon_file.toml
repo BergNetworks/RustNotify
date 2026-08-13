@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-pick-custom-icon-file"
+description = "Enables the pick_custom_icon_file command without any pre-configured scope."
+commands.allow = ["pick_custom_icon_file"]
+
+[[permission]]
+identifier = "deny-pick-custom-icon-file"
+description = "Denies the pick_custom_icon_file command without any pre-configured scope."
+commands.deny = ["pick_custom_icon_file"]

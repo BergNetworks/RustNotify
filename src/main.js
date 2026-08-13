@@ -1,0 +1,3852 @@
+const { invoke } = window.__TAURI__.core;
+const { listen } = window.__TAURI__.event;
+const { check: checkForUpdate } = window.__TAURI__.updater;
+const { relaunch } = window.__TAURI__.process;
+const { getVersion } = window.__TAURI__.app;
+
+const ENTITY_ICON = { 1: "🔌", 2: "🚨", 3: "📦" };
+const ENTITY_LABEL = { 1: "Smart Switch", 2: "Smart Alarm", 3: "Storage Monitor" };
+
+const state = {
+  servers: new Map(),
+  activeServerId: null,
+  items: new Map(),
+  gameFolder: null,
+  detectedGameFolder: null,
+  iconCache: new Map(),
+  confirmBeforeExit: true,
+  pendingUpdate: null,
+  avatarCache: new Map(),
+  steamProfileCache: new Map(),
+  activeServerTab: "overview",
+  mapZoom: 1,
+  mapPanX: 0,
+  mapPanY: 0,
+  mapDrag: null,
+
+  mapSettings: {
+    grid_color: null,
+    grid_text_color: null,
+    monument_text_color: null,
+    monument_dot_color: null,
+    train_tunnel_color: null,
+    monument_colors: {},
+    show_team: true,
+    show_grid: true,
+    show_monuments: true,
+    show_train_tunnels: true,
+  },
+  serverStatusInterval: null,
+  serverOrder: [],
+  streamerMode: false,
+  streamerAliasMap: new Map(),
+  notificationSettings: {
+    server_paired: true,
+    entity_paired: true,
+    alarms: true,
+    team_death: true,
+    storage_threshold: true,
+  },
+  deathHistoryLimit: 20,
+
+  thresholdAlertRuntime: new Map(),
+  addingPin: false,
+  uiDensity: "normal",
+  iconFit: "cover",
+};
+
+const DENSITY_SCALE = { compact: 0.7, normal: 1, spacious: 1.3 };
+
+const SERVER_STATUS_POLL_MS = 15000;
+
+const MAP_MIN_ZOOM = 1;
+const MAP_MAX_ZOOM = 6;
+const MAP_GRID_CELL_SIZE = 150;
+
+const MONUMENT_KEYWORDS = [
+  ["arctic_base", "Arctic Research Base"],
+  ["abandoned_military", "Abandoned Military Base"],
+  ["airfield", "Airfield"],
+  ["bandit_camp", "Bandit Camp"],
+  ["small_fishing_village", "Small Fishing Village"],
+  ["large_fishing_village", "Large Fishing Village"],
+  ["fishing_village", "Fishing Village"],
+  ["excavator", "Giant Excavator Pit"],
+  ["ferry_terminal", "Ferry Terminal"],
+  ["gas_station", "Oxum's Gas Station"],
+  ["harbor", "Harbor"],
+  ["junkyard", "Junkyard"],
+  ["launch_site", "Launch Site"],
+  ["lighthouse", "Lighthouse"],
+  ["military_tunnel", "Military Tunnels"],
+  ["mining_outpost", "Mining Outpost"],
+  ["hqm_quarry", "HQM Quarry"],
+  ["quarry_hqm", "HQM Quarry"],
+  ["stone_quarry", "Stone Quarry"],
+  ["quarry_stone", "Stone Quarry"],
+  ["sulfur_quarry", "Sulfur Quarry"],
+  ["quarry_sulfur", "Sulfur Quarry"],
+  ["small_oil_rig", "Small Oil Rig"],
+  ["oil_rig_small", "Small Oil Rig"],
+  ["large_oil_rig", "Large Oil Rig"],
+  ["oil_rig", "Oil Rig"],
+  ["oilrig", "Oil Rig"],
+  ["outpost", "Outpost"],
+  ["power_plant", "Power Plant"],
+  ["powerplant", "Power Plant"],
+  ["ranch", "The Ranch"],
+  ["stables", "Stables"],
+  ["satellite_dish", "Satellite Dish"],
+  ["sewer", "Sewer Branch"],
+  ["sphere_tank", "The Dome"],
+  ["dome", "The Dome"],
+  ["supermarket", "Supermarket"],
+  ["swamp", "Swamp"],
+  ["trainyard", "Train Yard"],
+  ["train_yard", "Train Yard"],
+  ["underwater_lab", "Underwater Lab"],
+  ["warehouse", "Warehouse"],
+  ["water_treatment", "Water Treatment Plant"],
+  ["water_well", "Water Well"],
+  ["cave", "Cave"],
+];
+
+const MAP_MARKER_META = {
+  2: { icon: "💥", cls: "type-explosion", label: "Explosion" },
+  3: { icon: "🛒", cls: "type-vendingmachine", label: "Vending Machine" },
+  4: { icon: "🚁", cls: "type-ch47", label: "Chinook" },
+  5: { icon: "🚢", cls: "type-cargoship", label: "Cargo Ship" },
+  6: { icon: "📦", cls: "type-crate", label: "Locked Crate" },
+  8: { icon: "🚁", cls: "type-patrolhelicopter", label: "Patrol Helicopter" },
+  9: { icon: "🚐", cls: "type-travelingvendor", label: "Traveling Vendor" },
+};
+
+const THEME_VARS = ["--accent", "--accent-hover", "--bg", "--bg-elevated", "--bg-card", "--border", "--text", "--text-dim"];
+
+function clamp(v, min, max) {
+  return Math.min(max, Math.max(min, v));
+}
+
+function hexToHsl(hex) {
+  const m = hex.replace("#", "").match(/^([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i);
+  if (!m) return { h: 0, s: 0, l: 0 };
+  const r = parseInt(m[1], 16) / 255;
+  const g = parseInt(m[2], 16) / 255;
+  const b = parseInt(m[3], 16) / 255;
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  const l = (max + min) / 2;
+  let h = 0;
+  let s = 0;
+  if (max !== min) {
+    const d = max - min;
+    s = d / (1 - Math.abs(2 * l - 1));
+    switch (max) {
+      case r:
+        h = ((g - b) / d) % 6;
+        break;
+      case g:
+        h = (b - r) / d + 2;
+        break;
+      default:
+        h = (r - g) / d + 4;
+    }
+    h *= 60;
+    if (h < 0) h += 360;
+  }
+  return { h, s: s * 100, l: l * 100 };
+}
+
+function hslToHex(h, s, l) {
+  s = clamp(s, 0, 100) / 100;
+  l = clamp(l, 0, 100) / 100;
+  const c = (1 - Math.abs(2 * l - 1)) * s;
+  const x = c * (1 - Math.abs(((h / 60) % 2) - 1));
+  const m = l - c / 2;
+  let r = 0;
+  let g = 0;
+  let b = 0;
+  if (h < 60) [r, g, b] = [c, x, 0];
+  else if (h < 120) [r, g, b] = [x, c, 0];
+  else if (h < 180) [r, g, b] = [0, c, x];
+  else if (h < 240) [r, g, b] = [0, x, c];
+  else if (h < 300) [r, g, b] = [x, 0, c];
+  else [r, g, b] = [c, 0, x];
+  const toHex = (v) =>
+    Math.round((v + m) * 255)
+      .toString(16)
+      .padStart(2, "0");
+  return `#${toHex(r)}${toHex(g)}${toHex(b)}`;
+}
+
+function getDefaultAccentHex() {
+  return getComputedStyle(document.documentElement).getPropertyValue("--accent").trim();
+}
+
+function applyAccentTheme(hex) {
+  const { h, s, l } = hexToHsl(hex);
+  const bgSat = clamp(s * 0.4, 10, 32);
+  const root = document.documentElement.style;
+  root.setProperty("--accent", hex);
+  root.setProperty("--accent-hover", hslToHex(h, clamp(s, 25, 100), clamp(l + 9, 15, 92)));
+  root.setProperty("--bg", hslToHex(h, bgSat, 8));
+  root.setProperty("--bg-elevated", hslToHex(h, bgSat, 11));
+  root.setProperty("--bg-card", hslToHex(h, bgSat, 15));
+  root.setProperty("--border", hslToHex(h, bgSat, 21));
+  root.setProperty("--text", hslToHex(h, 14, 91));
+  root.setProperty("--text-dim", hslToHex(h, 11, 63));
+}
+
+function resetAccentTheme() {
+  const root = document.documentElement.style;
+  THEME_VARS.forEach((v) => root.removeProperty(v));
+}
+
+function applyUiDensity(density) {
+  const scale = DENSITY_SCALE[density] ?? 1;
+  document.documentElement.style.setProperty("--density-scale", scale);
+  document.querySelectorAll("#ui-density-controls .segmented-option").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.density === density);
+  });
+}
+
+function applyIconFit(fit) {
+  document.documentElement.style.setProperty("--icon-fit", fit);
+  document.querySelectorAll("#icon-fit-controls .segmented-option").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.fit === fit);
+  });
+}
+
+const MAP_SETTINGS_VARS = {
+  grid_color: "--map-grid-color",
+  grid_text_color: "--map-grid-text-color",
+  monument_text_color: "--map-monument-text-color",
+  monument_dot_color: "--map-monument-dot-color",
+  train_tunnel_color: "--map-train-tunnel-color",
+};
+
+const DEFAULT_MAP_COLORS = {
+  grid_color: "#ffffff",
+  grid_text_color: "#ffffff",
+  monument_text_color: "#f2d98a",
+  monument_dot_color: "#f2d98a",
+  train_tunnel_color: "#6ec6ff",
+};
+
+const MAP_COLOR_INPUTS = [
+  ["map-grid-color-input", "grid_color"],
+  ["map-grid-text-color-input", "grid_text_color"],
+  ["map-monument-text-color-input", "monument_text_color"],
+  ["map-monument-dot-color-input", "monument_dot_color"],
+  ["map-train-tunnel-color-input", "train_tunnel_color"],
+];
+
+const NOTIF_SETTINGS_INPUTS = [
+  ["notif-server-paired-checkbox", "server_paired"],
+  ["notif-entity-paired-checkbox", "entity_paired"],
+  ["notif-alarms-checkbox", "alarms"],
+  ["notif-team-death-checkbox", "team_death"],
+  ["notif-storage-threshold-checkbox", "storage_threshold"],
+];
+
+const MONUMENT_INFO = {
+  "Launch Site": {
+    keycards: ["green", "red"],
+    hostile: "Heavy Scientists, Scientists, and roaming Bradley APC patrols.",
+    radiation: {
+      level: "high",
+      protection:
+        "~11% at the perimeter, ~25% in the main building -- but the VAB's upper-level rooms hit radiation level 52, exceeding even a full Hazmat Suit's 50% cap, so bring anti-rad pills too.",
+    },
+
+    access:
+      "Swipe a Green Keycard and slot 2 Electric Fuses to power the system, then a Red Keycard opens the loot complex -- any of its 4 doors lead to the same interior.",
+    loot: [
+      "~12 Military Crates + 4 Elite Crates across the industrial area, jump puzzle, office, and factory interior/roof",
+      "Green/Blue Keycards last 4 swipes, Red lasts 2 -- one of each covers the whole run",
+    ],
+    power: {
+      how: "Insert an Aiming Module + 10x Tech Trash into the new Satellite Control Computer, then pick a target location via the thruster controls.",
+      effect: "Triggers a server-wide satellite crash event -- crates spill at the impact site and need to cool down before looting.",
+    },
+  },
+  Airfield: {
+    keycards: ["green", "blue"],
+    hostile: "5-7 Scientists patrol the hangars, runway, and armory.",
+    radiation: { level: "medium", protection: "15% protection (a mid-tier clothing set) covers it -- a Hazmat Suit isn't necessary." },
+    loot: ["Military crates with weapons, ammunition, and components", "The Armory holds a Red Keycard reward"],
+    power: {
+      how: "Charge either of the two new terminals on the control tower's 2nd floor.",
+      effect:
+        "The smaller terminal boosts map-wide airdrop fall rate; the larger one calls a Chinook resupply crate to the airfield tarmac. Both slowly drain charge after activating.",
+    },
+  },
+  "Military Tunnels": {
+    keycards: ["green", "blue", "red"],
+    hostile: "Around 15 armed Scientists patrol the tunnel interior.",
+    radiation: {
+      level: "high",
+      protection: "25-30% protection recommended -- sources cluster in this range rather than agreeing on one exact number.",
+    },
+    loot: ["Military-grade crates and components", "Elite loot sits behind the red-card door at the end of the puzzle chain"],
+  },
+  "Power Plant": {
+    keycards: ["green", "blue"],
+    hostile: null,
+    noteText: "No scientists here, unusually for its size.",
+    radiation: {
+      level: "high",
+      protection:
+        "~25% covers the puzzle building itself, but the Blue Card room/cooling tower is lethal-tier -- exceeding even a full Hazmat Suit's 50% cap, so bring anti-rad pills. No single published number like Launch Site's here, so treat this room as extreme regardless.",
+    },
+
+    access:
+      "Flip 2 switches (corner building + northwest shed) to start a timer, swipe a Green Keycard and flip a 3rd switch, place the single Electric Fuse on the 3rd floor, then swipe a Blue Keycard for the high-tier room.",
+    loot: [
+      "~7+ crates and 5 barrels across both card rooms",
+      "A Red Keycard sits in the Blue room as loot, not a requirement to get in",
+      "Monument-wide: 8 Military Crates, 1 Elite Crate, 23 basic crates, 49 barrels",
+      "One Green + one Blue Keycard covers a full run (just 2 total swipes needed)",
+    ],
+
+    power: {
+      how: "Insert Heavy Fuses (found in loot crates and Underwater Lab) into the new Heavy Fuse box in the green-card room -- each fuse burns about 2h40m before needing replacement.",
+      effect:
+        "Ground zero for the map-wide power grid. A new Red Recycler here runs at 75% efficiency (vs. 50-60% for ordinary outdoor recyclers). More fuses installed across the map raises the grid's power stage, unlocking the features below at other monuments and boosting every outdoor recycler's efficiency.",
+    },
+  },
+  "Water Treatment Plant": {
+    keycards: ["blue"],
+    hostile: null,
+    noteText: "No scientist defenders -- one of the easiest Tier 2 monuments to solo.",
+    radiation: { level: "medium", protection: "15-20% protection (mid-tier clothing) is enough." },
+    loot: ["Military crates, a Red Keycard reward, and an Elite Crate"],
+    power: {
+      how: "Insert a gear (consumed on use) into each of the two new gearboxes, then spin the valve wheel to pressurize the tank.",
+      effect:
+        "Clears blockages and restores water flow to pipes/dispensers across the map -- 15,000 units per station, including one inside the plant itself. Needs periodic re-maintenance as gears deplete.",
+    },
+  },
+  "Sewer Branch": {
+    keycards: ["green"],
+    hostile: null,
+    noteText: "No scientist defenders -- a good beginner keycard run.",
+    radiation: { level: "low", protection: "10-15% protection is enough -- light clothing covers it." },
+    loot: ["Mid-tier crates, mostly components and mid-tier weapons", "The puzzle room also rewards a Blue Keycard"],
+  },
+  "Train Yard": {
+    keycards: ["blue"],
+    hostile: "Scientists patrol the yard and warehouse buildings.",
+    radiation: {
+      level: "medium",
+      protection: "20% protection covers most of it; a few interior towers reportedly run hotter, closer to 25%.",
+    },
+    loot: [
+      "Military crates and an Elite Crate behind the puzzle",
+      "A Red Keycard reward",
+      "A Green Keycard unlocks one extra bonus crate",
+    ],
+  },
+  "Giant Excavator Pit": {
+    keycards: [],
+    hostile: "No card puzzle -- starting the excavator's engine draws roughly 18 Scientists to fight off.",
+    radiation: {
+      level: "low",
+      protection: "~10% protection reported sufficient (burlap-tier clothing) -- less documented than most monuments here, so treat as approximate.",
+    },
+    loot: [
+      "Primarily a bulk-resource run -- feed it diesel to auto-mine HQM, metal, stone, and sulfur",
+      "Scattered loot on the excavator itself",
+    ],
+  },
+  "Ferry Terminal": {
+    keycards: [],
+    hostile: null,
+    noteText: "No scientists and no radiation -- fully safe from NPCs (though still open-world PvP).",
+    radiation: null,
+    loot: ["One of the weakest loot monuments -- basic crates, food, and scrap", "A Green Keycard sometimes turns up here as loot, not a requirement"],
+  },
+  "Arctic Research Base": {
+    keycards: ["green", "blue"],
+    hostile: "6-8 Heavy Scientists patrol -- notably the only Scientists in the game that self-heal over time.",
+    radiation: null,
+    loot: [
+      "15 basic crates, 5 military crates, and 1 Elite Crate behind a Red Keycard vault",
+      "The only monument that spawns snowmobiles",
+    ],
+  },
+  "Small Oil Rig": {
+    keycards: ["blue"],
+    hostile: "About 12 Scientists patrol, and hacking the Locked Crate guarantees a Chinook drop of ~6 more Heavy Scientists.",
+    radiation: null,
+    loot: ["Military crates plus one hackable crate with high-end loot"],
+    power: {
+      how: "Flip the new switch in the Blue-card puzzle room (needs the grid at a sufficient power stage).",
+      effect: "Pumps Crude Oil to The Dome's tank at half rate for about 20 minutes.",
+    },
+  },
+  "Large Oil Rig": {
+    keycards: ["blue", "red"],
+    hostile: "About 23 Scientists patrol, and hacking the Locked Crate guarantees a Chinook drop of 10 Heavy Scientists.",
+    radiation: null,
+    loot: ["The best crates outside Launch Site -- 7 military crates, 3 Elite Crates, and the hackable crate"],
+    power: {
+      how: "Flip the new switch in the Red-card puzzle room (needs the grid at a sufficient power stage).",
+      effect: "Pumps Crude Oil to The Dome's tank at full rate for about 20 minutes -- running both rigs at once gives 1.5x combined output.",
+    },
+  },
+  "Underwater Lab": {
+    keycards: [],
+    hostile:
+      "4-8 underwater Scientists patrol per dive; most loot needs no keycard, though a few modules gate specific rooms behind green/blue/red.",
+    radiation: null,
+    loot: [
+      "High-value crates, most needing no keycard",
+      "Lab modules are pressurized so you don't burn oxygen once inside -- just bring diving gear (or a sub) to get there and back",
+    ],
+    power: {
+      how: null,
+      effect: "No structural changes, but its crates are now a confirmed drop source for Heavy Fuses -- the item that powers Power Plant's new grid.",
+    },
+  },
+  Outpost: {
+    keycards: [],
+    safeZone: true,
+    loot: ["Safe zone -- no PvP", "Vending machines, a recycler, and the gambling wheel", "A small band of Scientists patrols just outside the gate"],
+  },
+  "Bandit Camp": {
+    keycards: [],
+    safeZone: true,
+    loot: ["Safe zone -- no PvP", "Black-market vending machines and the gambling wheel"],
+  },
+  "Abandoned Military Base": {
+    keycards: [],
+    hostile: "No radiation here, unusually for its size -- but around 10 Scientists armed with LR-300s/MP5s guard it.",
+    radiation: null,
+    loot: ["Regularly spawns 3-5 Military Crates plus component crates", "Also the MLRS heavy-vehicle spawn point"],
+  },
+  "Satellite Dish": {
+    keycards: ["green"],
+    hostile: null,
+    noteText: "No scientists guard this one.",
+    radiation: { level: "low", protection: "10% protection is enough -- basic clothing, no hazmat needed." },
+    loot: ["A handful of military crates and barrels", "A primary source for a Blue Keycard via its puzzle reward"],
+  },
+  "The Dome": {
+    keycards: [],
+    hostile: null,
+    noteText: "No scientists and no radiation, despite appearances.",
+    radiation: null,
+    loot: ["Several Military Crates at the top of the climb -- worthwhile, though not elite-tier"],
+    power: {
+      how: "Connect a vehicle's Tanker Module with the Hose Tool at one of the Sphere Tank's 3 pumps.",
+      effect: "Fills the tanker with crude oil fed by both Oil Rigs -- drive to a car lift to extract it.",
+    },
+  },
+
+  "Oxum's Gas Station": {
+    keycards: [],
+    loot: ["Modest loot on its own", "Check the cave underneath for car parts"],
+    power: {
+      how: null,
+      effect: "New functional powered garage door and a working car lift on-site, plus improved car-part spawns in the cave underneath.",
+    },
+  },
+  Supermarket: {
+    keycards: [],
+    loot: ["Modest loot on its own -- mostly food and basic supplies"],
+    power: {
+      how: null,
+      effect: "New powered freezer providing chilled food loot, with larger and better food-item spawns than before.",
+    },
+  },
+};
+
+function monumentInfoFor(name) {
+  if (MONUMENT_INFO[name]) return MONUMENT_INFO[name];
+  const key = Object.keys(MONUMENT_INFO).find((k) => name.includes(k) || k.includes(name));
+  return key ? MONUMENT_INFO[key] : null;
+}
+
+const KEYCARD_META = {
+  green: { icon: "🟩", label: "Green Keycard" },
+  blue: { icon: "🟦", label: "Blue Keycard" },
+  red: { icon: "🟥", label: "Red Keycard" },
+};
+
+function applyMapSettings() {
+  const root = document.documentElement.style;
+  for (const [key, cssVar] of Object.entries(MAP_SETTINGS_VARS)) {
+    const value = state.mapSettings[key];
+    if (value) root.setProperty(cssVar, value);
+    else root.removeProperty(cssVar);
+  }
+}
+
+async function saveMapSettings() {
+  try {
+    await invoke("set_map_settings", { settings: state.mapSettings });
+  } catch (err) {
+    showToast("Couldn't Save Map Colors", String(err));
+  }
+}
+
+function refreshActiveMapMonuments() {
+  const server = state.servers.get(state.activeServerId);
+  if (server && state.activeServerTab === "map") renderMapMonuments(server);
+}
+
+function populateMonumentOverrideSelect() {
+  const select = el("monument-override-select");
+  select.innerHTML = "";
+  for (const name of getKnownMonumentNames()) {
+    const opt = document.createElement("option");
+    opt.value = name;
+    opt.textContent = name;
+    select.appendChild(opt);
+  }
+}
+
+function renderMonumentOverrideList() {
+  const list = el("monument-override-list");
+  list.innerHTML = "";
+  const entries = Object.entries(state.mapSettings.monument_colors).sort((a, b) => a[0].localeCompare(b[0]));
+  if (entries.length === 0) {
+    list.innerHTML = `<p class="empty-panel-hint">No monument color overrides yet.</p>`;
+    return;
+  }
+  for (const [name, color] of entries) {
+    const row = document.createElement("div");
+    row.className = "monument-override-row";
+    row.innerHTML = `<span class="swatch"></span><span class="name"></span><button class="icon-btn remove-btn" title="Remove">✕</button>`;
+    row.querySelector(".swatch").style.background = color;
+    row.querySelector(".name").textContent = name;
+    row.querySelector(".remove-btn").addEventListener("click", async () => {
+      delete state.mapSettings.monument_colors[name];
+      renderMonumentOverrideList();
+      await saveMapSettings();
+      refreshActiveMapMonuments();
+    });
+    list.appendChild(row);
+  }
+}
+
+async function loadItemsDictionary() {
+  try {
+    const res = await fetch("items.json");
+    const data = await res.json();
+    for (const [id, info] of Object.entries(data)) state.items.set(id, info);
+  } catch (err) {
+    console.warn("Failed to load items.json", err);
+  }
+}
+
+function itemName(itemId) {
+  const info = state.items.get(String(itemId));
+  return info ? info.n : `Item #${itemId}`;
+}
+
+function itemShortname(itemId) {
+  const info = state.items.get(String(itemId));
+  return info ? info.s : null;
+}
+
+async function getItemIcon(shortname) {
+  if (!shortname || !state.gameFolder) return null;
+  if (state.iconCache.has(shortname)) return state.iconCache.get(shortname);
+  const promise = invoke("get_item_icon", { shortname }).catch(() => null);
+  state.iconCache.set(shortname, promise);
+  const result = await promise;
+  state.iconCache.set(shortname, result);
+  return result;
+}
+
+async function getAvatar(steamId) {
+  const key = String(steamId);
+  if (state.avatarCache.has(key)) return state.avatarCache.get(key);
+  const promise = invoke("get_avatar", { steamId: key }).catch(() => null);
+  state.avatarCache.set(key, promise);
+  const result = await promise;
+  state.avatarCache.set(key, result);
+  return result;
+}
+
+async function getSteamProfile(steamId) {
+  const key = String(steamId);
+  if (state.steamProfileCache.has(key)) return state.steamProfileCache.get(key);
+  const promise = invoke("get_steam_profile", { steamId: key }).catch(() => null);
+  state.steamProfileCache.set(key, promise);
+  const result = await promise;
+  state.steamProfileCache.set(key, result);
+  return result;
+}
+
+async function refreshGameFolderStatus() {
+  state.gameFolder = await invoke("get_game_folder").catch(() => null);
+  updateGameFolderUI();
+  if (!state.gameFolder) {
+    state.detectedGameFolder = await invoke("detect_game_folder").catch(() => null);
+    updateGameFolderUI();
+  }
+}
+
+function updateGameFolderUI() {
+  const statusEl = el("game-folder-status");
+  const detectBtn = el("detect-game-folder-btn");
+  if (state.gameFolder) {
+    statusEl.textContent = `Icons from: ${state.gameFolder}`;
+    statusEl.title = state.gameFolder;
+    detectBtn.hidden = true;
+  } else if (state.detectedGameFolder) {
+    statusEl.textContent = "Rust install found nearby";
+    statusEl.title = state.detectedGameFolder;
+    detectBtn.hidden = false;
+    detectBtn.textContent = "Use it";
+  } else {
+    statusEl.textContent = "Item icons: not configured";
+    statusEl.title = "";
+    detectBtn.hidden = false;
+    detectBtn.textContent = "Auto-detect";
+  }
+}
+
+async function applyGameFolder(path) {
+  state.gameFolder = path;
+  state.iconCache.clear();
+  updateGameFolderUI();
+  showToast("Item Icons Enabled", "Using your local Rust install for item icons.");
+  const server = state.servers.get(state.activeServerId);
+  if (server) renderDevices(server);
+}
+
+function relativeTime(unixSeconds) {
+  if (!unixSeconds) return "";
+  const diffMs = Date.now() - unixSeconds * 1000;
+  const diffMin = Math.round(diffMs / 60000);
+  if (diffMin < 1) return "just now";
+  if (diffMin < 60) return `${diffMin}m ago`;
+  const diffHr = Math.round(diffMin / 60);
+  if (diffHr < 24) return `${diffHr}h ago`;
+  const diffDay = Math.round(diffHr / 24);
+  return `${diffDay}d ago`;
+}
+
+const el = (id) => document.getElementById(id);
+
+function fmtPlaytime(seconds) {
+  const h = Math.floor(seconds / 3600);
+  const m = Math.floor((seconds % 3600) / 60);
+  return `${h}h ${m}m`;
+}
+
+function isDirectImageUrl(url) {
+  if (!url) return false;
+  if (url.startsWith("data:image/")) return true;
+  if (/imgur\.com\/(a|gallery)\//i.test(url)) return false;
+  return /\.(png|jpe?g|gif|webp|bmp|svg)(\?.*)?$/i.test(url);
+}
+
+function serverIconSrc(server) {
+  const src = server.custom_icon || server.img;
+  return isDirectImageUrl(src) ? src : null;
+}
+
+function serverInitial(name) {
+  const trimmed = (name || "").trim();
+  return trimmed ? trimmed.charAt(0).toUpperCase() : "?";
+}
+
+function maskServerName(name) {
+  return state.streamerMode ? "Hidden Server" : name || "Unnamed Server";
+}
+
+function streamerAlias(steamId) {
+  const key = String(steamId ?? "unknown");
+  if (!state.streamerAliasMap.has(key)) {
+    state.streamerAliasMap.set(key, `Player ${state.streamerAliasMap.size + 1}`);
+  }
+  return state.streamerAliasMap.get(key);
+}
+
+function maskPlayerName(steamId, name) {
+  return state.streamerMode ? streamerAlias(steamId) : name;
+}
+
+function avatarInitial(name) {
+  return state.streamerMode ? "👤" : serverInitial(name);
+}
+
+function applyStreamerModeToUI() {
+  renderSidebar();
+  const server = state.servers.get(state.activeServerId);
+  if (!server) return;
+
+  el("server-name").textContent = maskServerName(server.name);
+  setHeaderIcon(server);
+
+  if (state.activeServerTab === "team" && server.teamInfo) {
+    renderTeamPanel(server.teamInfo);
+    renderDeathLog(server);
+  } else if (state.activeServerTab === "clan" && server.clanInfo) {
+    renderClanPanel(server.clanInfo);
+  } else if (state.activeServerTab === "map") {
+    renderMapMarkers(server);
+  }
+  if (state.activeServerId) {
+    loadTeamChat(state.activeServerId);
+    loadClanChat(state.activeServerId);
+  }
+}
+
+function buildIconFallbackEl(server) {
+  const div = document.createElement("div");
+  div.className = "icon-fallback";
+  div.style.display = "flex";
+  div.textContent = serverInitial(maskServerName(server.name));
+  return div;
+}
+
+function buildServerIconEl(server) {
+  const src = serverIconSrc(server);
+  if (!src) return buildIconFallbackEl(server);
+
+  const img = document.createElement("img");
+  img.alt = "";
+  img.onerror = () => img.replaceWith(buildIconFallbackEl(server));
+  img.src = src;
+  return img;
+}
+
+function setHeaderIcon(server) {
+  const img = el("server-img");
+  const fallback = el("server-img-fallback");
+  fallback.textContent = serverInitial(maskServerName(server.name));
+
+  const src = serverIconSrc(server);
+  if (src) {
+    img.style.display = "";
+    fallback.style.display = "none";
+    img.onerror = () => {
+      img.style.display = "none";
+      fallback.style.display = "flex";
+    };
+    img.src = src;
+  } else {
+    img.style.display = "none";
+    img.removeAttribute("src");
+    fallback.style.display = "flex";
+  }
+}
+
+function unescapeDescription(desc) {
+  return (desc || "").replace(/\\n/g, "\n");
+}
+
+const DISCORD_INVITE_RE = /(?:https?:\/\/)?(?:www\.)?(?:discord\.gg\/|discord(?:app)?\.com\/invite\/)([a-zA-Z0-9-]{2,32})/i;
+
+function findDiscordInvite(server) {
+  for (const text of [server.url, unescapeDescription(server.desc)]) {
+    if (!text) continue;
+    const match = DISCORD_INVITE_RE.exec(text);
+    if (match) return `https://discord.gg/${match[1]}`;
+  }
+  return null;
+}
+
+async function openExternalUrl(url) {
+  if (!/^https?:\/\//i.test(url)) {
+    showToast("Couldn't Open Link", "Only http/https links can be opened.");
+    return;
+  }
+  try {
+    await window.__TAURI__.opener.openUrl(url);
+  } catch (err) {
+    showToast("Couldn't Open Link", String(err));
+  }
+}
+
+function isDiscordUrl(url) {
+  return !!url && DISCORD_INVITE_RE.test(url);
+}
+
+function normalizeUrl(url) {
+  return /^https?:\/\//i.test(url) ? url : `https://${url}`;
+}
+
+function renderServerDescription(server) {
+  const text = unescapeDescription(server.desc);
+  const descEl = el("server-desc");
+  const expandBtn = el("server-desc-expand-btn");
+  descEl.textContent = text;
+
+  const isTruncated = descEl.scrollWidth > descEl.clientWidth;
+  const hasMultipleLines = text.includes("\n");
+  expandBtn.hidden = !text || !(isTruncated || hasMultipleLines);
+  expandBtn.onclick = () => openServerDescriptionModal(server, text);
+}
+
+function openServerDescriptionModal(server, text) {
+  const overlay = document.createElement("div");
+  overlay.className = "modal-overlay";
+  overlay.innerHTML = `
+    <div class="modal-box server-desc-modal">
+      <h2></h2>
+      <div class="server-desc-full"></div>
+      <div class="modal-actions">
+        <button class="settings-btn" id="server-desc-close-btn">Close</button>
+      </div>
+    </div>
+  `;
+  overlay.querySelector("h2").textContent = server.name || "Server Description";
+  overlay.querySelector(".server-desc-full").textContent = text;
+  document.body.appendChild(overlay);
+
+  const close = () => overlay.remove();
+  overlay.addEventListener("click", (e) => {
+    if (e.target === overlay) close();
+  });
+  overlay.querySelector("#server-desc-close-btn").addEventListener("click", close);
+}
+
+function showToast(title, body) {
+  const container = el("toast-container");
+  const toast = document.createElement("div");
+  toast.className = "toast";
+  toast.innerHTML = `<div class="title"></div><div class="body"></div>`;
+  toast.querySelector(".title").textContent = title || "";
+  toast.querySelector(".body").textContent = body || "";
+  container.appendChild(toast);
+  setTimeout(() => toast.remove(), 6000);
+}
+
+async function refreshServers() {
+  const servers = await invoke("list_servers");
+  state.servers.clear();
+  for (const s of servers) state.servers.set(s.id, s);
+  renderSidebar();
+  if (state.activeServerId && !state.servers.has(state.activeServerId)) {
+    state.activeServerId = null;
+    showNoServerView();
+  }
+}
+
+function sortedServers() {
+  const all = [...state.servers.values()];
+  const orderIndex = new Map(state.serverOrder.map((id, i) => [id, i]));
+  return all.sort((a, b) => {
+    const ai = orderIndex.has(a.id) ? orderIndex.get(a.id) : -1;
+    const bi = orderIndex.has(b.id) ? orderIndex.get(b.id) : -1;
+    if (ai === -1 && bi === -1) return b.paired_at - a.paired_at;
+    if (ai === -1) return -1;
+    if (bi === -1) return 1;
+    return ai - bi;
+  });
+}
+
+function persistServerOrder() {
+  const order = [...document.querySelectorAll("#server-list .server-item")].map((item) => item.dataset.serverId);
+  state.serverOrder = order;
+  invoke("set_server_order", { order }).catch((err) => showToast("Couldn't Save Server Order", String(err)));
+}
+
+function renderSidebar() {
+  const list = el("server-list");
+  list.innerHTML = "";
+  const servers = sortedServers();
+
+  el("empty-hint").hidden = servers.length !== 0;
+
+  for (const server of servers) {
+    const item = document.createElement("div");
+    item.className = "server-item" + (server.id === state.activeServerId ? " active" : "");
+    item.draggable = true;
+    item.dataset.serverId = server.id;
+    item.innerHTML = `
+      <div class="server-item-text">
+        <div class="server-item-name"></div>
+        <div class="server-item-sub"></div>
+      </div>
+    `;
+    item.insertBefore(buildServerIconEl(server), item.firstChild);
+    item.querySelector(".server-item-name").textContent = maskServerName(server.name);
+    item.querySelector(".server-item-sub").textContent = `${server.entities.length} device${server.entities.length === 1 ? "" : "s"}`;
+    item.addEventListener("click", () => selectServer(server.id));
+
+    item.addEventListener("dragstart", (e) => {
+      item.classList.add("dragging");
+      e.dataTransfer.effectAllowed = "move";
+      e.dataTransfer.setData("text/plain", server.id);
+    });
+    item.addEventListener("dragend", () => {
+      item.classList.remove("dragging");
+      persistServerOrder();
+    });
+    item.addEventListener("dragover", (e) => {
+      e.preventDefault();
+      const dragging = list.querySelector(".server-item.dragging");
+      if (!dragging || dragging === item) return;
+      const rect = item.getBoundingClientRect();
+      const before = e.clientY - rect.top < rect.height / 2;
+      list.insertBefore(dragging, before ? item : item.nextSibling);
+    });
+
+    list.appendChild(item);
+  }
+}
+
+function showNoServerView() {
+  stopServerStatusPolling();
+  el("no-server-view").hidden = false;
+  el("server-view").hidden = true;
+}
+
+function showDashboardTab() {
+  el("dashboard-tab-btn").classList.add("active");
+  el("settings-tab-btn").classList.remove("active");
+  el("settings-view").hidden = true;
+  if (state.activeServerId) {
+    el("server-view").hidden = false;
+    el("no-server-view").hidden = true;
+  } else {
+    showNoServerView();
+  }
+}
+
+function showSettingsTab() {
+  el("dashboard-tab-btn").classList.remove("active");
+  el("settings-tab-btn").classList.add("active");
+  el("no-server-view").hidden = true;
+  el("server-view").hidden = true;
+  el("settings-view").hidden = false;
+}
+
+function openExitConfirm() {
+  const overlay = document.createElement("div");
+  overlay.className = "modal-overlay";
+  overlay.innerHTML = `
+    <div class="modal-box">
+      <h2>Exit RustNotify?</h2>
+      <p>
+        This fully closes the app, including background pairing/alarm
+        notifications. Closing the window with the titlebar X instead just
+        minimizes it to the system tray.
+      </p>
+      <label class="settings-checkbox">
+        <input type="checkbox" id="dont-ask-exit-checkbox" />
+        Don't ask again
+      </label>
+      <div class="modal-actions">
+        <button class="settings-btn" id="exit-cancel-btn">Cancel</button>
+        <button class="primary-btn" id="exit-confirm-btn">Exit</button>
+      </div>
+    </div>
+  `;
+  document.body.appendChild(overlay);
+
+  const close = () => overlay.remove();
+  overlay.addEventListener("click", (e) => {
+    if (e.target === overlay) close();
+  });
+  overlay.querySelector("#exit-cancel-btn").addEventListener("click", close);
+  overlay.querySelector("#exit-confirm-btn").addEventListener("click", async () => {
+    if (overlay.querySelector("#dont-ask-exit-checkbox").checked) {
+      state.confirmBeforeExit = false;
+      const cb = el("confirm-exit-checkbox");
+      if (cb) cb.checked = false;
+      await invoke("set_confirm_before_exit", { value: false }).catch(() => {});
+    }
+    await invoke("exit_app");
+  });
+}
+
+async function selectServer(id) {
+  state.activeServerId = id;
+  state.mapZoom = 1;
+  state.mapPanX = 0;
+  state.mapPanY = 0;
+  document.querySelectorAll(".server-tab").forEach((btn) => btn.classList.remove("tab-disabled"));
+  renderSidebar();
+  el("dashboard-tab-btn").classList.add("active");
+  el("settings-tab-btn").classList.remove("active");
+  el("settings-view").hidden = true;
+  el("no-server-view").hidden = true;
+  el("server-view").hidden = false;
+
+  const server = state.servers.get(id);
+  setHeaderIcon(server);
+  el("server-name").textContent = maskServerName(server.name);
+  renderServerDescription(server);
+
+  const invite = findDiscordInvite(server);
+  const discordBtn = el("discord-invite-btn");
+  discordBtn.hidden = !invite;
+  discordBtn.onclick = invite ? () => openExternalUrl(invite) : null;
+
+  const websiteBtn = el("website-btn");
+  const hasWebsite = !!server.url && !isDiscordUrl(server.url);
+  websiteBtn.hidden = !hasWebsite;
+  websiteBtn.onclick = hasWebsite ? () => openExternalUrl(normalizeUrl(server.url)) : null;
+
+  el("server-meta").innerHTML = `<span>Connecting…</span>`;
+  renderDevices(server);
+  el("chat-messages").innerHTML = `<p class="empty-panel-hint">Loading team chat…</p>`;
+  setServerTab("overview");
+
+  try {
+    await invoke("connect_server", { serverId: id });
+  } catch (err) {
+    el("server-meta").innerHTML = `<span style="color:var(--danger)">Failed to connect: ${escapeHtml(String(err))}</span>`;
+    return;
+  }
+
+  loadServerStatus(id);
+  startServerStatusPolling(id);
+  loadTeamChat(id);
+}
+
+function setServerTab(tab) {
+  state.activeServerTab = tab;
+  document.querySelectorAll(".server-tab").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.tab === tab);
+  });
+  el("overview-panel").hidden = tab !== "overview";
+  el("team-panel").hidden = tab !== "team";
+  el("clan-panel").hidden = tab !== "clan";
+  el("map-panel").hidden = tab !== "map";
+
+  const serverId = state.activeServerId;
+  if (!serverId) return;
+  const server = state.servers.get(serverId);
+
+  if (tab === "team") {
+    if (server?.teamInfo) renderTeamPanel(server.teamInfo);
+    else el("team-list").innerHTML = `<p class="empty-panel-hint">Loading team…</p>`;
+    renderDeathLog(server);
+    loadTeamInfo(serverId);
+  } else if (tab === "clan") {
+    if (server?.clanInfo) renderClanPanel(server.clanInfo);
+    else el("clan-list").innerHTML = `<p class="empty-panel-hint">Loading clan…</p>`;
+    loadClanInfo(serverId);
+    loadClanChat(serverId);
+  } else if (tab === "map") {
+    if (server?.mapInfo) renderMap(server);
+    loadMap(serverId);
+    if (!server?.teamInfo) loadTeamInfo(serverId);
+  }
+}
+
+function formatGameTime(time) {
+  if (time == null || Number.isNaN(time)) return null;
+  const normalized = ((time % 24) + 24) % 24;
+  const totalMinutes = Math.round(normalized * 60);
+  const hours = Math.floor(totalMinutes / 60) % 24;
+  const minutes = totalMinutes % 60;
+  return `${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}`;
+}
+
+function isDaytime(time, sunrise, sunset) {
+  if (time == null || sunrise == null || sunset == null) return true;
+  return time >= sunrise && time < sunset;
+}
+
+function renderServerOfflineState() {
+  const list = el("devices-list");
+  list.innerHTML = "";
+  list.appendChild(
+    buildEmptyStateCard("📡", "Server Offline", "Lost connection to the game server. Reconnecting automatically…"),
+  );
+}
+
+function updateTabsAccessibility() {
+  const server = state.servers.get(state.activeServerId);
+  const offline = !!server?.offline;
+  document.querySelectorAll(".server-tab").forEach((btn) => {
+    btn.classList.toggle("tab-disabled", offline && btn.dataset.tab !== "overview");
+  });
+  if (offline && state.activeServerTab !== "overview") {
+    setServerTab("overview");
+  }
+}
+
+async function loadServerStatus(id) {
+  try {
+    const status = await invoke("get_server_status", { serverId: id });
+    const server = state.servers.get(id);
+    if (server) server.mapSize = status.info.map_size;
+    if (state.activeServerId !== id) return;
+
+    if (server?.offline) {
+      server.offline = false;
+      renderDevices(server);
+      updateTabsAccessibility();
+    }
+
+    const info = status.info;
+    const time = status.time;
+    const timeStr = formatGameTime(time?.time);
+    const timeIcon = isDaytime(time?.time, time?.sunrise, time?.sunset) ? "☀️" : "🌙";
+    const players = `${info.players}/${info.max_players}`;
+    el("server-meta").innerHTML = `
+      <span><b>${players}</b> players</span>
+      <span><b>${info.queued_players}</b> queued</span>
+      <span>Map size <b>${info.map_size}</b></span>
+      ${timeStr ? `<span>${timeIcon} <b>${timeStr}</b></span>` : ""}
+    `;
+  } catch (err) {
+    if (state.activeServerId !== id) return;
+    el("server-meta").innerHTML = `<span style="color:var(--danger)">${escapeHtml(String(err))}</span>`;
+
+    const server = state.servers.get(id);
+    if (server && !server.offline) {
+      server.offline = true;
+      renderServerOfflineState();
+      updateTabsAccessibility();
+    }
+  }
+}
+
+function startServerStatusPolling(id) {
+  stopServerStatusPolling();
+  state.serverStatusInterval = setInterval(() => {
+    if (state.activeServerId === id) loadServerStatus(id);
+  }, SERVER_STATUS_POLL_MS);
+}
+
+function stopServerStatusPolling() {
+  if (state.serverStatusInterval) {
+    clearInterval(state.serverStatusInterval);
+    state.serverStatusInterval = null;
+  }
+}
+
+async function loadTeamInfo(serverId) {
+  try {
+    const teamInfo = await invoke("get_team_info", { serverId });
+    const server = state.servers.get(serverId);
+    if (server) server.teamInfo = teamInfo;
+    if (state.activeServerId === serverId && state.activeServerTab === "team") {
+      renderTeamPanel(teamInfo);
+    }
+    if (state.activeServerId === serverId && state.activeServerTab === "map" && server) {
+      renderMapMarkers(server);
+    }
+  } catch (err) {
+    if (state.activeServerId === serverId && state.activeServerTab === "team") {
+      el("team-list").innerHTML = `<p class="empty-panel-hint">${escapeHtml(String(err))}</p>`;
+    }
+  }
+}
+
+function renderTeamPanel(teamInfo) {
+  const list = el("team-list");
+  list.innerHTML = "";
+
+  if (!teamInfo || !teamInfo.members || teamInfo.members.length === 0) {
+    list.innerHTML = `<p class="empty-panel-hint">You're not in a team, or your team has no other members.</p>`;
+    return;
+  }
+
+  const sorted = [...teamInfo.members].sort((a, b) => {
+    const aLeader = String(a.steam_id) === String(teamInfo.leader_steam_id);
+    const bLeader = String(b.steam_id) === String(teamInfo.leader_steam_id);
+    if (aLeader !== bLeader) return aLeader ? -1 : 1;
+    if (!!a.is_online !== !!b.is_online) return a.is_online ? -1 : 1;
+    return (a.name || "").localeCompare(b.name || "");
+  });
+
+  for (const member of sorted) {
+    list.appendChild(buildTeamMemberCard(member, teamInfo));
+  }
+}
+
+function buildTeamMemberCard(member, teamInfo) {
+  const isLeader = String(member.steam_id) === String(teamInfo.leader_steam_id);
+
+  const card = document.createElement("div");
+  card.className = "team-member-card";
+  card.innerHTML = `
+    <div class="team-member-avatar">
+      <span class="avatar-fallback"></span>
+      <span class="team-member-status-dot"></span>
+    </div>
+    <div class="team-member-info">
+      <div class="team-member-name-row">
+        <span class="team-member-name"></span>
+      </div>
+      <div class="team-member-substatus"></div>
+    </div>
+  `;
+
+  const displayName = maskPlayerName(member.steam_id, member.name || "Unknown");
+  card.querySelector(".avatar-fallback").textContent = avatarInitial(member.name);
+  card.querySelector(".team-member-status-dot").classList.toggle("online", !!member.is_online);
+  card.querySelector(".team-member-name").textContent = displayName;
+
+  if (isLeader) {
+    const crown = document.createElement("span");
+    crown.className = "team-member-crown";
+    crown.textContent = "★";
+    crown.title = "Team leader";
+    card.querySelector(".team-member-name-row").appendChild(crown);
+  }
+
+  const sub = card.querySelector(".team-member-substatus");
+  if (!member.is_alive) {
+    sub.classList.add("dead");
+    sub.textContent = `💀 Died ${relativeTime(member.death_time)}`;
+  } else {
+    sub.textContent = member.is_online ? "Online" : "Offline";
+  }
+
+  if (!state.streamerMode) {
+    getAvatar(member.steam_id).then((url) => {
+      if (!url) return;
+      const avatarEl = card.querySelector(".team-member-avatar");
+      const fallback = avatarEl.querySelector(".avatar-fallback");
+      if (fallback) fallback.remove();
+      const img = document.createElement("img");
+      img.src = url;
+      img.alt = "";
+      avatarEl.insertBefore(img, avatarEl.firstChild);
+    });
+  }
+
+  return card;
+}
+
+function renderDeathLog(server) {
+  const list = el("death-log-list");
+  if (!list) return;
+  list.innerHTML = "";
+
+  const log = server?.death_log || [];
+  if (log.length === 0) {
+    list.innerHTML = `<p class="empty-panel-hint">No deaths logged yet.</p>`;
+    return;
+  }
+
+  const sorted = [...log].sort((a, b) => b.time - a.time);
+  for (const record of sorted) list.appendChild(buildDeathLogRow(record));
+}
+
+function buildDeathLogRow(record) {
+  const row = document.createElement("div");
+  row.className = "death-log-row";
+  row.innerHTML = `
+    <span class="death-log-name"></span>
+    <span class="death-log-loc"></span>
+    <span class="death-log-time"></span>
+  `;
+  row.querySelector(".death-log-name").textContent = maskPlayerName(record.steam_id, record.name || "Unknown");
+  row.querySelector(".death-log-loc").textContent = `(${Math.round(record.x)}, ${Math.round(record.y)})`;
+  row.querySelector(".death-log-time").textContent = relativeTime(record.time);
+  return row;
+}
+
+async function loadClanInfo(serverId) {
+  try {
+    const clanInfo = await invoke("get_clan_info", { serverId });
+    const server = state.servers.get(serverId);
+    if (server) server.clanInfo = clanInfo;
+    if (state.activeServerId === serverId && state.activeServerTab === "clan") {
+      renderClanPanel(clanInfo);
+    }
+  } catch (err) {
+    if (state.activeServerId !== serverId || state.activeServerTab !== "clan") return;
+
+    if (String(err).includes("no_clan")) {
+      renderClanPanel(null);
+    } else {
+      el("clan-list").innerHTML = `<p class="empty-panel-hint">${escapeHtml(String(err))}</p>`;
+      el("clan-motd-box").hidden = true;
+    }
+  }
+}
+
+function buildEmptyStateCard(icon, title, hint) {
+  const card = document.createElement("div");
+  card.className = "empty-state-card";
+  card.innerHTML = `<div class="empty-state-icon"></div><p></p><span class="hint"></span>`;
+  card.querySelector(".empty-state-icon").textContent = icon;
+  card.querySelector("p").textContent = title;
+  card.querySelector(".hint").textContent = hint;
+  return card;
+}
+
+function renderClanPanel(clanInfo) {
+  const list = el("clan-list");
+  const motdBox = el("clan-motd-box");
+  list.innerHTML = "";
+
+  if (!clanInfo || !clanInfo.members || clanInfo.members.length === 0) {
+    motdBox.hidden = true;
+    el("clan-chat-panel").hidden = true;
+    el("clan-info-col").classList.add("clan-info-col-solo");
+    list.appendChild(buildEmptyStateCard("🛡️", "Not in a clan", "Join or create a clan in-game to see it here."));
+    return;
+  }
+
+  el("clan-chat-panel").hidden = false;
+  el("clan-info-col").classList.remove("clan-info-col-solo");
+
+  if (clanInfo.motd) {
+    motdBox.hidden = false;
+    el("clan-motd-text").textContent = clanInfo.motd;
+  } else {
+    motdBox.hidden = true;
+  }
+
+  const roleNames = new Map((clanInfo.roles || []).map((r) => [r.role_id, r.name]));
+  const sorted = [...clanInfo.members].sort((a, b) => {
+    if (!!a.online !== !!b.online) return a.online ? -1 : 1;
+    return (roleNames.get(a.role_id) || "").localeCompare(roleNames.get(b.role_id) || "");
+  });
+
+  for (const member of sorted) {
+    list.appendChild(buildClanMemberCard(member, roleNames));
+  }
+}
+
+function buildClanMemberCard(member, roleNames) {
+  const card = document.createElement("div");
+  card.className = "team-member-card";
+  card.innerHTML = `
+    <div class="team-member-avatar">
+      <span class="avatar-fallback">?</span>
+      <span class="team-member-status-dot"></span>
+    </div>
+    <div class="team-member-info">
+      <div class="team-member-name-row">
+        <span class="team-member-name">Loading…</span>
+      </div>
+      <div class="team-member-substatus"></div>
+    </div>
+  `;
+
+  card.querySelector(".team-member-status-dot").classList.toggle("online", !!member.online);
+
+  const roleName = roleNames.get(member.role_id);
+  card.querySelector(".team-member-substatus").textContent = [member.online ? "Online" : "Offline", roleName]
+    .filter(Boolean)
+    .join(" · ");
+
+  getSteamProfile(member.steam_id).then((profile) => {
+    const rawName = profile?.name || `Steam ID ${member.steam_id}`;
+    const name = maskPlayerName(member.steam_id, rawName);
+    card.querySelector(".team-member-name").textContent = name;
+    card.querySelector(".avatar-fallback").textContent = avatarInitial(rawName);
+    if (profile?.avatar && !state.streamerMode) {
+      const avatarEl = card.querySelector(".team-member-avatar");
+      const fallback = avatarEl.querySelector(".avatar-fallback");
+      if (fallback) fallback.remove();
+      const img = document.createElement("img");
+      img.src = profile.avatar;
+      img.alt = "";
+      avatarEl.insertBefore(img, avatarEl.firstChild);
+    }
+  });
+
+  return card;
+}
+
+function mapCoords(x, y, mapInfo, mapSize) {
+  const margin = mapInfo.ocean_margin || 0;
+  const diff = (mapInfo.width - margin * 2) / (mapSize || mapInfo.width);
+  const pixelX = margin + x * diff;
+  const pixelY = mapInfo.height - (margin + y * diff);
+  return {
+    leftPct: (pixelX / mapInfo.width) * 100,
+    topPct: (pixelY / mapInfo.height) * 100,
+  };
+}
+
+async function loadMap(serverId) {
+  try {
+    const mapInfo = await invoke("get_map", { serverId });
+    const server = state.servers.get(serverId);
+    if (server) server.mapInfo = mapInfo;
+    if (state.activeServerId === serverId && state.activeServerTab === "map") {
+      renderMap(server);
+    }
+    await refreshMapMarkers(serverId);
+  } catch (err) {
+    if (state.activeServerId === serverId && state.activeServerTab === "map") {
+      el("map-status").hidden = false;
+      el("map-status").textContent = String(err);
+    }
+  }
+}
+
+async function refreshMapMarkers(serverId) {
+  try {
+    const markers = await invoke("get_map_markers", { serverId });
+    const server = state.servers.get(serverId);
+    if (server) server.mapMarkers = markers;
+    if (state.activeServerId === serverId && state.activeServerTab === "map") {
+      renderMapMarkers(server);
+    }
+  } catch {
+
+  }
+}
+
+function fitMapContainer(server) {
+  if (!server?.mapInfo) return;
+  const viewport = el("map-viewport");
+  const container = el("map-container");
+  const vw = viewport.clientWidth;
+  const vh = viewport.clientHeight;
+  if (!vw || !vh) return;
+
+  const aspect = server.mapInfo.width / server.mapInfo.height;
+  let w = vw;
+  let h = w / aspect;
+  if (h > vh) {
+    h = vh;
+    w = h * aspect;
+  }
+  container.style.width = `${w}px`;
+  container.style.height = `${h}px`;
+}
+
+function renderMap(server) {
+  if (!server || !server.mapInfo) return;
+  el("map-status").hidden = true;
+  const img = el("map-image");
+  img.src = server.mapInfo.image;
+  fitMapContainer(server);
+  applyMapTransform();
+  renderMapGrid(server);
+  renderMapMonuments(server);
+  renderMapMarkers(server);
+  renderMapPins(server);
+}
+
+function gridColumnLabel(i) {
+  let s = "";
+  let n = i;
+  do {
+    s = String.fromCharCode(65 + (n % 26)) + s;
+    n = Math.floor(n / 26) - 1;
+  } while (n >= 0);
+  return s;
+}
+
+function renderMapGrid(server) {
+  const grid = el("map-grid");
+  grid.innerHTML = "";
+  if (!state.mapSettings.show_grid || !server?.mapInfo || !server.mapSize) return;
+
+  const { mapInfo, mapSize } = server;
+  const margin = mapInfo.ocean_margin || 0;
+  const diff = (mapInfo.width - margin * 2) / mapSize;
+  const cols = Math.ceil(mapSize / MAP_GRID_CELL_SIZE);
+  const rows = Math.ceil(mapSize / MAP_GRID_CELL_SIZE);
+  const frag = document.createDocumentFragment();
+
+  const gridLeftPct = (margin / mapInfo.width) * 100;
+  const gridTopPct = (margin / mapInfo.height) * 100;
+  const gridRightPct = ((margin + cols * MAP_GRID_CELL_SIZE * diff) / mapInfo.width) * 100;
+  const gridBottomPct = ((margin + rows * MAP_GRID_CELL_SIZE * diff) / mapInfo.height) * 100;
+
+  for (let i = 0; i <= cols; i++) {
+    const px = margin + i * MAP_GRID_CELL_SIZE * diff;
+    const line = document.createElement("div");
+    line.className = "grid-line vertical";
+    line.style.left = `${(px / mapInfo.width) * 100}%`;
+    line.style.top = `${gridTopPct}%`;
+    line.style.bottom = `${100 - gridBottomPct}%`;
+    frag.appendChild(line);
+  }
+  for (let j = 0; j <= rows; j++) {
+    const py = margin + j * MAP_GRID_CELL_SIZE * diff;
+    const line = document.createElement("div");
+    line.className = "grid-line horizontal";
+    line.style.top = `${(py / mapInfo.height) * 100}%`;
+    line.style.left = `${gridLeftPct}%`;
+    line.style.right = `${100 - gridRightPct}%`;
+    frag.appendChild(line);
+  }
+  for (let i = 0; i < cols; i++) {
+    for (let j = 0; j < rows; j++) {
+      const px = margin + i * MAP_GRID_CELL_SIZE * diff;
+      const py = margin + j * MAP_GRID_CELL_SIZE * diff;
+      const label = document.createElement("div");
+      label.className = "grid-cell-label";
+      label.style.left = `${(px / mapInfo.width) * 100}%`;
+      label.style.top = `${(py / mapInfo.height) * 100}%`;
+      label.textContent = `${gridColumnLabel(i)}${j}`;
+      frag.appendChild(label);
+    }
+  }
+  grid.appendChild(frag);
+}
+
+function monumentLabel(token) {
+  const cleaned = (token.split("/").pop() || token)
+    .replace(/\.(prefab|prefeb)$/i, "")
+    .replace(/_display_name$/i, "")
+    .toLowerCase();
+
+  const squashed = cleaned.replace(/[_\s-]+/g, "");
+
+  for (const [keyword, name] of MONUMENT_KEYWORDS) {
+    if (cleaned.includes(keyword) || squashed.includes(keyword.replace(/[_\s-]+/g, ""))) return name;
+  }
+
+  return cleaned
+    .replace(/^(monument_|building_)/, "")
+    .replace(/[_-]+/g, " ")
+    .replace(/\s*\d+\s*$/, "")
+    .trim()
+    .replace(/\b\w/g, (c) => c.toUpperCase()) || "Monument";
+}
+
+function getKnownMonumentNames() {
+  return [...new Set(MONUMENT_KEYWORDS.map(([, name]) => name))].sort();
+}
+
+function renderMapMonuments(server) {
+  const container = el("map-monuments");
+  container.innerHTML = "";
+  if (!server?.mapInfo?.monuments) return;
+
+  const frag = document.createDocumentFragment();
+  for (const monument of server.mapInfo.monuments) {
+    if (!monument.token) continue;
+    if (monument.token.toLowerCase().includes("moonpool")) continue;
+    const name = monumentLabel(monument.token);
+
+    const isTunnel = name.startsWith("Train Tunnel");
+    if (isTunnel ? !state.mapSettings.show_train_tunnels : !state.mapSettings.show_monuments) continue;
+    const { leftPct, topPct } = mapCoords(monument.x, monument.y, server.mapInfo, server.mapSize);
+    const label = document.createElement("div");
+    label.className = "monument-label" + (isTunnel ? " tunnel" : "");
+    label.style.left = `${leftPct}%`;
+    label.style.top = `${topPct}%`;
+
+    const override = state.mapSettings.monument_colors[name];
+    if (override) {
+      label.style.setProperty("--monument-text-override", override);
+      label.style.setProperty("--monument-dot-override", override);
+    }
+
+    label.innerHTML = `<span class="dot"></span><span class="name">${escapeHtml(name)}</span>`;
+    label.addEventListener("click", () => openMonumentInfoModal(name));
+    frag.appendChild(label);
+  }
+  container.appendChild(frag);
+}
+
+function buildInfoSection(label, bodyHtml) {
+  const section = document.createElement("div");
+  section.className = "info-section";
+  section.innerHTML = `<h3 class="info-section-label">${escapeHtml(label)}</h3><div class="info-section-body">${bodyHtml}</div>`;
+  return section;
+}
+
+function openMonumentInfoModal(name) {
+  const info = monumentInfoFor(name);
+
+  const hasPower = !!(info && info.power);
+
+  const overlay = document.createElement("div");
+  overlay.className = "modal-overlay";
+  overlay.innerHTML = `
+    <div class="modal-box monument-modal">
+      <h2></h2>
+      ${
+        hasPower
+          ? `<div class="monument-tabs">
+        <button class="monument-tab active" data-tab="run" type="button">Card Run</button>
+        <button class="monument-tab" data-tab="power" type="button">Power &amp; New Additions</button>
+      </div>`
+          : ""
+      }
+      <div class="monument-tab-panel" data-panel="run">
+        <div class="monument-status"></div>
+        <div class="monument-keycards"></div>
+        <div class="monument-loot"></div>
+      </div>
+      ${
+        hasPower
+          ? `<div class="monument-tab-panel" data-panel="power" hidden>
+        <div class="monument-power"></div>
+      </div>`
+          : ""
+      }
+      <div class="modal-actions">
+        <button class="settings-btn" id="monument-close-btn">Close</button>
+      </div>
+    </div>
+  `;
+  overlay.querySelector("h2").textContent = name;
+
+  const statusEl = overlay.querySelector(".monument-status");
+  if (!info) {
+    statusEl.remove();
+    overlay.querySelector(".monument-keycards").remove();
+    overlay.querySelector(".monument-loot").textContent = "No detailed info available for this monument yet.";
+  } else {
+    const statusRows = [];
+    if (info.safeZone) {
+      statusRows.push(`<span class="monument-badge safe">🛡️ Safe Zone</span>`);
+    } else if (info.hostile) {
+      statusRows.push(`<span class="monument-badge hostile">⚔️ Hostile</span> ${escapeHtml(info.hostile)}`);
+    } else if (info.noteText) {
+      statusRows.push(`<span class="monument-badge clear">✅ No Scientists</span> ${escapeHtml(info.noteText)}`);
+    }
+    if (!info.safeZone && info.radiation) {
+      const levelLabel = info.radiation.level.charAt(0).toUpperCase() + info.radiation.level.slice(1);
+      statusRows.push(
+        `<span class="monument-badge radiation">☢️ ${levelLabel} Radiation</span> ${escapeHtml(info.radiation.protection)}`,
+      );
+    }
+    if (statusRows.length === 0) {
+      statusEl.remove();
+    } else {
+      statusEl.innerHTML = statusRows.map((row) => `<div class="monument-status-row">${row}</div>`).join("");
+    }
+
+    const keycardsEl = overlay.querySelector(".monument-keycards");
+    if (info.keycards && info.keycards.length > 0) {
+      for (const tier of info.keycards) {
+        const meta = KEYCARD_META[tier];
+        if (!meta) continue;
+        const chip = document.createElement("span");
+        chip.className = `keycard-chip ${tier}`;
+        chip.textContent = `${meta.icon} ${meta.label}`;
+        keycardsEl.appendChild(chip);
+      }
+      if (keycardsEl.children.length === 0) keycardsEl.remove();
+    } else {
+      keycardsEl.remove();
+    }
+
+    const lootEl = overlay.querySelector(".monument-loot");
+    lootEl.innerHTML = "";
+    if (info.access) {
+      lootEl.appendChild(buildInfoSection("Access", `<p>${escapeHtml(info.access)}</p>`));
+    }
+    if (info.loot && info.loot.length > 0) {
+      const items = info.loot.map((line) => `<li>${escapeHtml(line)}</li>`).join("");
+      lootEl.appendChild(buildInfoSection("Loot", `<ul class="info-bullet-list">${items}</ul>`));
+    }
+  }
+
+  if (hasPower) {
+    const powerEl = overlay.querySelector(".monument-power");
+    powerEl.innerHTML = "";
+    if (info.power.how) {
+      powerEl.appendChild(buildInfoSection("How to Activate", `<p>${escapeHtml(info.power.how)}</p>`));
+    }
+    powerEl.appendChild(buildInfoSection("Effect", `<p>${escapeHtml(info.power.effect)}</p>`));
+
+    const tabBtns = overlay.querySelectorAll(".monument-tab");
+    const tabPanels = overlay.querySelectorAll(".monument-tab-panel");
+    tabBtns.forEach((btn) => {
+      btn.addEventListener("click", () => {
+        tabBtns.forEach((b) => b.classList.toggle("active", b === btn));
+        tabPanels.forEach((panel) => {
+          panel.hidden = panel.dataset.panel !== btn.dataset.tab;
+        });
+      });
+    });
+  }
+
+  document.body.appendChild(overlay);
+  const close = () => overlay.remove();
+  overlay.addEventListener("click", (e) => {
+    if (e.target === overlay) close();
+  });
+  overlay.querySelector("#monument-close-btn").addEventListener("click", close);
+}
+
+function renderMapMarkers(server) {
+  const container = el("map-markers");
+  container.innerHTML = "";
+  if (!server || !server.mapInfo) return;
+
+  if (state.mapSettings.show_team && server.teamInfo?.members) {
+    for (const member of server.teamInfo.members) {
+      if (!member.is_online) continue;
+      container.appendChild(buildMapPlayerMarker(member, server));
+    }
+  }
+
+  if (server.mapMarkers) {
+    for (const marker of server.mapMarkers) {
+      if (marker.type === 1 || marker.type === 0) continue;
+      if (marker.type === 7) {
+        container.appendChild(buildMapRadiusMarker(marker, server));
+      } else {
+        const el = buildMapEventMarker(marker, server);
+        if (el) container.appendChild(el);
+      }
+    }
+  }
+}
+
+function renderMapPins(server) {
+  const container = el("map-pins");
+  container.innerHTML = "";
+  if (!server || !server.mapInfo) return;
+
+  for (const pin of server.custom_pins || []) {
+    container.appendChild(buildMapPinMarker(pin, server));
+  }
+}
+
+function buildMapPinMarker(pin, server) {
+  const marker = document.createElement("div");
+  marker.className = "map-pin-marker";
+  marker.title = pin.label;
+
+  const { leftPct, topPct } = mapCoords(pin.x, pin.y, server.mapInfo, server.mapSize);
+  marker.style.left = `${leftPct}%`;
+  marker.style.top = `${topPct}%`;
+  marker.innerHTML = `
+    <span class="map-pin-dot">📍</span>
+    <span class="map-pin-tag">
+      <span class="map-pin-label"></span>
+      <button class="map-pin-remove" type="button" title="Remove pin">×</button>
+    </span>
+  `;
+  marker.querySelector(".map-pin-label").textContent = pin.label;
+
+  marker.querySelector(".map-pin-remove").addEventListener("click", async (e) => {
+    e.stopPropagation();
+    try {
+      await invoke("remove_custom_pin", { serverId: server.id, pinId: pin.id });
+      server.custom_pins = (server.custom_pins || []).filter((p) => p.id !== pin.id);
+      renderMapPins(server);
+    } catch (err) {
+      showToast("Couldn't Remove Pin", String(err));
+    }
+  });
+
+  return marker;
+}
+
+function worldCoordsFromMapClick(clientX, clientY, server) {
+  const container = el("map-container");
+  const rect = container.getBoundingClientRect();
+  const mapInfo = server.mapInfo;
+  const margin = mapInfo.ocean_margin || 0;
+  const diff = (mapInfo.width - margin * 2) / (server.mapSize || mapInfo.width);
+
+  const pixelX = ((clientX - rect.left) / rect.width) * mapInfo.width;
+  const pixelY = ((clientY - rect.top) / rect.height) * mapInfo.height;
+  return {
+    x: (pixelX - margin) / diff,
+    y: (mapInfo.height - pixelY - margin) / diff,
+  };
+}
+
+function setAddingPinMode(on) {
+  state.addingPin = on;
+  el("map-add-pin-btn").classList.toggle("active", on);
+  el("map-container").classList.toggle("placing-pin", on);
+}
+
+function openAddPinModal(server, x, y) {
+  const overlay = document.createElement("div");
+  overlay.className = "modal-overlay";
+  overlay.innerHTML = `
+    <div class="modal-box">
+      <h2>Add Map Pin</h2>
+      <form id="add-pin-form">
+        <input type="text" id="add-pin-label-input" placeholder="Pin label..." maxlength="60" autocomplete="off" />
+        <div class="modal-actions">
+          <button type="button" class="settings-btn" id="add-pin-cancel-btn">Cancel</button>
+          <button type="submit" class="primary-btn">Add Pin</button>
+        </div>
+      </form>
+    </div>
+  `;
+  document.body.appendChild(overlay);
+  const close = () => overlay.remove();
+  overlay.addEventListener("click", (e) => {
+    if (e.target === overlay) close();
+  });
+  overlay.querySelector("#add-pin-cancel-btn").addEventListener("click", close);
+
+  const input = overlay.querySelector("#add-pin-label-input");
+  input.focus();
+
+  overlay.querySelector("#add-pin-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const label = input.value.trim();
+    if (!label) return;
+    try {
+      const pin = await invoke("add_custom_pin", { serverId: server.id, x, y, label });
+      server.custom_pins = [...(server.custom_pins || []), pin];
+      renderMapPins(server);
+      close();
+    } catch (err) {
+      showToast("Couldn't Add Pin", String(err));
+    }
+  });
+}
+
+function openCustomIconModal(server) {
+  const overlay = document.createElement("div");
+  overlay.className = "modal-overlay";
+  overlay.innerHTML = `
+    <div class="modal-box custom-icon-modal">
+      <h2>Server Icon</h2>
+      <div class="custom-icon-preview">
+        <img alt="" />
+        <div class="icon-fallback"></div>
+      </div>
+      <form id="custom-icon-url-form">
+        <input type="text" id="custom-icon-url-input" placeholder="https://example.com/icon.png" autocomplete="off" />
+        <button type="submit" class="settings-btn">Use URL</button>
+      </form>
+      <button id="custom-icon-browse-btn" class="settings-btn">Choose local file…</button>
+      <button id="custom-icon-reset-btn" class="settings-btn">Reset to default</button>
+      <div class="modal-actions">
+        <button class="settings-btn" id="custom-icon-close-btn">Close</button>
+      </div>
+    </div>
+  `;
+
+  const previewImg = overlay.querySelector(".custom-icon-preview img");
+  const previewFallback = overlay.querySelector(".custom-icon-preview .icon-fallback");
+  const updatePreview = () => {
+    const src = serverIconSrc(server);
+    if (src) {
+      previewImg.src = src;
+      previewImg.style.display = "";
+      previewFallback.style.display = "none";
+    } else {
+      previewImg.style.display = "none";
+      previewFallback.style.display = "flex";
+      previewFallback.textContent = serverInitial(maskServerName(server.name));
+    }
+  };
+  updatePreview();
+
+  document.body.appendChild(overlay);
+  const close = () => overlay.remove();
+  overlay.addEventListener("click", (e) => {
+    if (e.target === overlay) close();
+  });
+  overlay.querySelector("#custom-icon-close-btn").addEventListener("click", close);
+
+  async function saveIcon(icon) {
+    try {
+      await invoke("set_server_custom_icon", { serverId: server.id, icon });
+      server.custom_icon = icon;
+      updatePreview();
+      renderSidebar();
+      if (state.activeServerId === server.id) setHeaderIcon(server);
+    } catch (err) {
+      showToast("Couldn't Save Icon", String(err));
+    }
+  }
+
+  overlay.querySelector("#custom-icon-url-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const url = overlay.querySelector("#custom-icon-url-input").value.trim();
+    if (!url) return;
+    if (!isDirectImageUrl(url)) {
+      showToast("Invalid Image URL", "Must be a direct link to a .png, .jpg, .gif, .webp, .bmp, or .svg image.");
+      return;
+    }
+    await saveIcon(url);
+  });
+
+  overlay.querySelector("#custom-icon-browse-btn").addEventListener("click", async () => {
+    try {
+      const dataUrl = await invoke("pick_custom_icon_file");
+      if (dataUrl) await saveIcon(dataUrl);
+    } catch (err) {
+      showToast("Couldn't Load Image", String(err));
+    }
+  });
+
+  overlay.querySelector("#custom-icon-reset-btn").addEventListener("click", () => saveIcon(null));
+}
+
+function buildMapPlayerMarker(member, server) {
+  const marker = document.createElement("div");
+  marker.className = "map-player-marker" + (member.is_alive ? "" : " dead");
+  const displayName = maskPlayerName(member.steam_id, member.name || "Unknown");
+  marker.title = `${displayName}${member.is_alive ? "" : " (dead)"}`;
+
+  const { leftPct, topPct } = mapCoords(member.x, member.y, server.mapInfo, server.mapSize);
+  marker.style.left = `${leftPct}%`;
+  marker.style.top = `${topPct}%`;
+  marker.textContent = avatarInitial(member.name);
+
+  if (!state.streamerMode) {
+    getAvatar(member.steam_id).then((url) => {
+      if (!url) return;
+      marker.textContent = "";
+      const img = document.createElement("img");
+      img.src = url;
+      img.alt = "";
+      marker.appendChild(img);
+    });
+  }
+
+  return marker;
+}
+
+function buildMapEventMarker(marker, server) {
+  const meta = MAP_MARKER_META[marker.type];
+  if (!meta) return null;
+
+  const el = document.createElement("div");
+  el.className = `map-event-marker ${meta.cls}`;
+  el.textContent = meta.icon;
+  el.title = marker.name || meta.label;
+
+  const { leftPct, topPct } = mapCoords(marker.x, marker.y, server.mapInfo, server.mapSize);
+  el.style.left = `${leftPct}%`;
+  el.style.top = `${topPct}%`;
+
+  if (marker.type === 3) {
+
+    el.addEventListener("click", () => openVendingMachineModal(marker));
+  }
+
+  return el;
+}
+
+function buildVendingItemBox(itemId, quantity, isBlueprint) {
+  const box = document.createElement("div");
+  box.className = "vending-item";
+  const name = itemName(itemId);
+  box.title = name + (isBlueprint ? " (Blueprint)" : "");
+
+  const iconWrap = document.createElement("span");
+  iconWrap.className = "vending-item-icon";
+  box.appendChild(iconWrap);
+
+  const qty = document.createElement("span");
+  qty.className = "vending-item-qty";
+  qty.textContent = `x${quantity}`;
+  box.appendChild(qty);
+
+  getItemIcon(itemShortname(itemId)).then((src) => {
+    if (!src) return;
+    const img = document.createElement("img");
+    img.src = src;
+    img.alt = name;
+    iconWrap.appendChild(img);
+  });
+
+  return box;
+}
+
+function buildVendingOrderRow(order) {
+  const row = document.createElement("div");
+  row.className = "vending-order-row" + (order.amount_in_stock === 0 ? " out-of-stock" : "");
+
+  row.appendChild(buildVendingItemBox(order.item_id, order.quantity, order.item_is_blueprint));
+
+  const arrow = document.createElement("span");
+  arrow.className = "vending-arrow";
+  arrow.textContent = "→";
+  row.appendChild(arrow);
+
+  row.appendChild(buildVendingItemBox(order.currency_id, order.cost_per_item, order.currency_is_blueprint));
+
+  const stock = document.createElement("span");
+  stock.className = "vending-stock";
+  stock.textContent = order.amount_in_stock === 0 ? "Out of stock" : `${order.amount_in_stock} in stock`;
+  row.appendChild(stock);
+
+  return row;
+}
+
+function openVendingMachineModal(marker) {
+  const overlay = document.createElement("div");
+  overlay.className = "modal-overlay";
+  overlay.innerHTML = `
+    <div class="modal-box vending-modal">
+      <h2></h2>
+      <div class="vending-orders"></div>
+      <div class="modal-actions">
+        <button class="settings-btn" id="vending-close-btn">Close</button>
+      </div>
+    </div>
+  `;
+  overlay.querySelector("h2").textContent = marker.name || "Vending Machine";
+
+  const ordersEl = overlay.querySelector(".vending-orders");
+  const orders = marker.sell_orders || [];
+  if (orders.length === 0) {
+    ordersEl.innerHTML = `<p class="empty-panel-hint">No listings.</p>`;
+  } else {
+    for (const order of orders) ordersEl.appendChild(buildVendingOrderRow(order));
+  }
+
+  document.body.appendChild(overlay);
+  const close = () => overlay.remove();
+  overlay.addEventListener("click", (e) => {
+    if (e.target === overlay) close();
+  });
+  overlay.querySelector("#vending-close-btn").addEventListener("click", close);
+}
+
+function buildMapRadiusMarker(marker, server) {
+  const el = document.createElement("div");
+  el.className = "map-radius-marker";
+  el.title = marker.name || "Radiation Zone";
+
+  const { leftPct, topPct } = mapCoords(marker.x, marker.y, server.mapInfo, server.mapSize);
+  el.style.left = `${leftPct}%`;
+  el.style.top = `${topPct}%`;
+
+  const margin = server.mapInfo.ocean_margin || 0;
+  const diff = (server.mapInfo.width - margin * 2) / (server.mapSize || server.mapInfo.width);
+  const diameterPct = ((marker.radius * diff * 2) / server.mapInfo.width) * 100;
+  el.style.width = `${diameterPct}%`;
+  el.style.height = `${diameterPct}%`;
+
+  const color = marker.color1;
+  el.style.background = color
+    ? `rgba(${Math.round(color.x * 255)}, ${Math.round(color.y * 255)}, ${Math.round(color.z * 255)}, ${(marker.alpha || color.w || 0.3) * 0.5})`
+    : "rgba(180, 74, 74, 0.25)";
+
+  return el;
+}
+
+function clampMapPan() {
+  const viewport = el("map-viewport");
+  const vw = viewport.clientWidth;
+  const vh = viewport.clientHeight;
+  if (!vw || !vh) return;
+  const cw = vw * state.mapZoom;
+  const ch = vh * state.mapZoom;
+  const minX = Math.min(0, vw - cw);
+  const minY = Math.min(0, vh - ch);
+  state.mapPanX = clamp(state.mapPanX, minX, 0);
+  state.mapPanY = clamp(state.mapPanY, minY, 0);
+}
+
+function gridLabelFontPx(zoom) {
+
+  const screenPx = clamp(5 + zoom * 0.9, 5, 10);
+  return screenPx / zoom;
+}
+
+function applyMapTransform() {
+  clampMapPan();
+  const inner = el("map-container");
+  inner.style.transform = `translate(${state.mapPanX}px, ${state.mapPanY}px) scale(${state.mapZoom})`;
+  inner.style.setProperty("--map-zoom", state.mapZoom);
+  inner.style.setProperty("--grid-label-font", `${gridLabelFontPx(state.mapZoom)}px`);
+}
+
+function setMapZoom(newZoom, anchorClientX, anchorClientY) {
+  const viewport = el("map-viewport");
+  const rect = viewport.getBoundingClientRect();
+  const mx = (anchorClientX ?? rect.left + rect.width / 2) - rect.left;
+  const my = (anchorClientY ?? rect.top + rect.height / 2) - rect.top;
+  const oldZoom = state.mapZoom;
+  newZoom = clamp(newZoom, MAP_MIN_ZOOM, MAP_MAX_ZOOM);
+  if (newZoom === oldZoom) return;
+
+  const contentX = (mx - state.mapPanX) / oldZoom;
+  const contentY = (my - state.mapPanY) / oldZoom;
+  state.mapZoom = newZoom;
+  state.mapPanX = mx - contentX * newZoom;
+  state.mapPanY = my - contentY * newZoom;
+  applyMapTransform();
+}
+
+function resetMapView() {
+  state.mapZoom = 1;
+  state.mapPanX = 0;
+  state.mapPanY = 0;
+  applyMapTransform();
+}
+
+const DEVICE_GRID_COLS = 4;
+const DEVICE_GRID_MIN_SPAN = 1;
+const DEVICE_GRID_MAX_SPAN = 4;
+
+function defaultTileSize(entityType) {
+
+  return entityType === 3 ? { w: 2, h: 2 } : { w: 1, h: 1 };
+}
+
+function tileFootprint(entity) {
+  const { w: defaultW, h: defaultH } = defaultTileSize(entity.entity_type);
+  return {
+    col: entity.grid_col ?? null,
+    row: entity.grid_row ?? null,
+    w: clamp(entity.grid_w ?? defaultW, DEVICE_GRID_MIN_SPAN, DEVICE_GRID_MAX_SPAN),
+    h: clamp(entity.grid_h ?? defaultH, DEVICE_GRID_MIN_SPAN, DEVICE_GRID_MAX_SPAN),
+  };
+}
+
+function rectsOverlap(a, b) {
+  return a.col < b.col + b.w && a.col + a.w > b.col && a.row < b.row + b.h && a.row + a.h > b.row;
+}
+
+function findFreeSlot(placed, w, h) {
+  for (let row = 0; ; row++) {
+    for (let col = 0; col <= DEVICE_GRID_COLS - w; col++) {
+      const candidate = { col, row, w, h };
+      if (!placed.some((p) => rectsOverlap(candidate, p))) return { col, row };
+    }
+  }
+}
+
+function layoutDevices(entities) {
+  const footprints = new Map();
+  const placed = [];
+  const newlyPlaced = [];
+
+  for (const entity of entities) {
+    const footprint = tileFootprint(entity);
+    if (footprint.col === null || footprint.row === null) {
+      const slot = findFreeSlot(placed, footprint.w, footprint.h);
+      footprint.col = slot.col;
+      footprint.row = slot.row;
+      newlyPlaced.push({
+        entity_id: entity.entity_id,
+        grid_col: footprint.col,
+        grid_row: footprint.row,
+        grid_w: footprint.w,
+        grid_h: footprint.h,
+      });
+    }
+
+    entity.grid_col = footprint.col;
+    entity.grid_row = footprint.row;
+    entity.grid_w = footprint.w;
+    entity.grid_h = footprint.h;
+
+    placed.push(footprint);
+    footprints.set(entity.entity_id, footprint);
+  }
+
+  return { footprints, newlyPlaced };
+}
+
+async function persistDeviceLayout(serverId, updates) {
+  if (updates.length === 0) return;
+  try {
+    await invoke("set_device_layout", { serverId, updates });
+  } catch (err) {
+    showToast("Couldn't Save Layout", String(err));
+  }
+}
+
+function renderDevices(server) {
+  const list = el("devices-list");
+  list.innerHTML = "";
+  if (server.entities.length === 0) {
+    list.innerHTML = `<p class="empty-panel-hint">No smart devices paired yet. Pair a Smart Switch or Smart Alarm from the in-game Rust+ menu.</p>`;
+    return;
+  }
+
+  const { footprints, newlyPlaced } = layoutDevices(server.entities);
+  for (const entity of server.entities) {
+    list.appendChild(buildDeviceRow(server, entity, footprints.get(entity.entity_id)));
+  }
+  persistDeviceLayout(server.id, newlyPlaced);
+}
+
+function formatKeybind(str) {
+  if (!str) return "";
+  return str
+    .split("+")
+    .map((part) => {
+      if (part === "Control") return "Ctrl";
+      if (part === "Super") return "Win";
+      if (part.startsWith("Key")) return part.slice(3);
+      if (part.startsWith("Digit")) return part.slice(5);
+      if (part.startsWith("Numpad")) return `Num ${part.slice(6)}`;
+      return part;
+    })
+    .join(" + ");
+}
+
+const MODIFIER_KEY_CODES = new Set([
+  "ControlLeft",
+  "ControlRight",
+  "AltLeft",
+  "AltRight",
+  "ShiftLeft",
+  "ShiftRight",
+  "MetaLeft",
+  "MetaRight",
+]);
+
+function openKeybindModal(server, entity, buttonEl) {
+  const overlay = document.createElement("div");
+  overlay.className = "modal-overlay";
+  overlay.innerHTML = `
+    <div class="modal-box keybind-modal">
+      <h2>Set Hotkey</h2>
+      <p class="hint">
+        Press a key combination (must include Ctrl, Alt, or Shift) to toggle
+        "${escapeHtml(entity.name || "this switch")}" from anywhere -- even while the game is focused.
+      </p>
+      <div class="keybind-capture" tabindex="0">Click here, then press keys…</div>
+      <div class="modal-actions">
+        <button class="settings-btn" id="keybind-clear-btn">Clear Hotkey</button>
+        <button class="settings-btn" id="keybind-cancel-btn">Cancel</button>
+        <button class="primary-btn" id="keybind-save-btn" disabled>Save</button>
+      </div>
+    </div>
+  `;
+
+  document.body.appendChild(overlay);
+  const close = () => overlay.remove();
+  overlay.addEventListener("click", (e) => {
+    if (e.target === overlay) close();
+  });
+  overlay.querySelector("#keybind-cancel-btn").addEventListener("click", close);
+
+  const captureEl = overlay.querySelector(".keybind-capture");
+  const saveBtn = overlay.querySelector("#keybind-save-btn");
+  let pendingCombo = null;
+
+  if (entity.keybind) captureEl.textContent = formatKeybind(entity.keybind);
+
+  captureEl.addEventListener("keydown", (e) => {
+    e.preventDefault();
+    if (MODIFIER_KEY_CODES.has(e.code)) return;
+
+    const parts = [];
+    if (e.ctrlKey) parts.push("Control");
+    if (e.altKey) parts.push("Alt");
+    if (e.shiftKey) parts.push("Shift");
+    if (e.metaKey) parts.push("Super");
+    if (parts.length === 0) {
+      captureEl.textContent = "Hold Ctrl, Alt, or Shift too...";
+      pendingCombo = null;
+      saveBtn.disabled = true;
+      return;
+    }
+    parts.push(e.code);
+    pendingCombo = parts.join("+");
+    captureEl.textContent = formatKeybind(pendingCombo);
+    saveBtn.disabled = false;
+  });
+  captureEl.focus();
+
+  async function save(keybind) {
+    try {
+      await invoke("set_entity_keybind", { serverId: server.id, entityId: entity.entity_id, keybind });
+      entity.keybind = keybind;
+      buttonEl.classList.toggle("assigned", !!keybind);
+      buttonEl.title = keybind ? `Hotkey: ${formatKeybind(keybind)}` : "Set a hotkey";
+      close();
+    } catch (err) {
+      showToast("Couldn't Save Hotkey", String(err));
+    }
+  }
+
+  saveBtn.addEventListener("click", () => {
+    if (pendingCombo) save(pendingCombo);
+  });
+  overlay.querySelector("#keybind-clear-btn").addEventListener("click", () => save(null));
+}
+
+function buildDeviceRow(server, entity, footprint) {
+  const row = document.createElement("div");
+  row.className = "device-row";
+  row.dataset.entityId = entity.entity_id;
+  row.style.gridColumn = `${footprint.col + 1} / span ${footprint.w}`;
+  row.style.gridRow = `${footprint.row + 1} / span ${footprint.h}`;
+  row.style.setProperty("--tile-zoom", tileZoomValue(entity.content_scale ?? 0));
+
+  const isSwitch = entity.entity_type === 1;
+
+  row.innerHTML = `
+    <div class="device-row-scroll">
+      <div class="device-main">
+        <div class="device-info">
+          <span class="device-icon">${ENTITY_ICON[entity.entity_type] || "❔"}</span>
+          <div class="device-text">
+            <div class="device-name-row">
+              <span class="device-name"></span>
+              <input class="device-name-input" type="text" hidden />
+              <button class="icon-btn rename-btn" title="Rename">✎</button>
+            </div>
+            <div class="device-type"></div>
+          </div>
+        </div>
+      </div>
+      <div class="device-details"></div>
+    </div>
+  `;
+
+  row.querySelector(".device-name").textContent = entity.name || "Unnamed Device";
+  row.querySelector(".device-type").textContent = ENTITY_LABEL[entity.entity_type] || "Device";
+
+  const iconEl = row.querySelector(".device-icon");
+  iconEl.title = "Click to change icon";
+  updateDeviceIcon(iconEl, entity);
+  iconEl.addEventListener("click", () => openIconPicker(server, entity, iconEl));
+
+  const main = row.querySelector(".device-main");
+  if (isSwitch) {
+    const toggle = document.createElement("button");
+    toggle.className = "toggle" + (entity.last_value ? " on" : "");
+    toggle.title = entity.last_value ? "On" : "Off";
+    toggle.addEventListener("click", () => toggleDevice(server.id, entity.entity_id, toggle));
+    main.appendChild(toggle);
+
+    const keybindBtn = document.createElement("button");
+    keybindBtn.className = "keybind-btn" + (entity.keybind ? " assigned" : "");
+    keybindBtn.textContent = "⌨";
+    keybindBtn.title = entity.keybind ? `Hotkey: ${formatKeybind(entity.keybind)}` : "Set a hotkey";
+    keybindBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      openKeybindModal(server, entity, keybindBtn);
+    });
+    main.appendChild(keybindBtn);
+  } else {
+    const refreshBtn = document.createElement("button");
+    refreshBtn.className = "refresh-btn";
+    refreshBtn.textContent = "⟳";
+    refreshBtn.title = "Refresh status";
+    refreshBtn.addEventListener("click", () => refreshDevice(server.id, entity.entity_id));
+    main.appendChild(refreshBtn);
+  }
+
+  const zoomControls = document.createElement("div");
+  zoomControls.className = "tile-size-controls";
+  const zoomDownBtn = document.createElement("button");
+  zoomDownBtn.className = "tile-size-btn";
+  zoomDownBtn.textContent = "−";
+  zoomDownBtn.title = "Shrink icon/text";
+  zoomDownBtn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    adjustContentScale(server, entity, -1);
+  });
+  const zoomUpBtn = document.createElement("button");
+  zoomUpBtn.className = "tile-size-btn";
+  zoomUpBtn.textContent = "+";
+  zoomUpBtn.title = "Enlarge icon/text";
+  zoomUpBtn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    adjustContentScale(server, entity, 1);
+  });
+  zoomControls.appendChild(zoomDownBtn);
+  zoomControls.appendChild(zoomUpBtn);
+  main.appendChild(zoomControls);
+
+  const dragHandle = document.createElement("span");
+  dragHandle.className = "tile-drag-handle";
+  dragHandle.textContent = "⠿";
+  dragHandle.title = "Drag to move";
+  main.appendChild(dragHandle);
+  wireTileDrag(row, dragHandle, server, entity);
+
+  const resizeHandle = document.createElement("span");
+  resizeHandle.className = "tile-resize-handle";
+  resizeHandle.title = "Drag to resize";
+  resizeHandle.innerHTML = `<svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M12 2 L2 12 M12 6 L6 12 M12 10 L10 12"/></svg>`;
+  row.appendChild(resizeHandle);
+  wireTileResize(row, resizeHandle, server, entity);
+
+  wireRename(row, server.id, entity);
+  renderDeviceDetails(row, entity);
+
+  if (!isSwitch) refreshDevice(server.id, entity.entity_id);
+
+  return row;
+}
+
+function getGridMetrics() {
+  const list = el("devices-list");
+  const rect = list.getBoundingClientRect();
+  const styles = getComputedStyle(list);
+  const gap = parseFloat(styles.columnGap || styles.gap) || 10;
+  const rowHeight = parseFloat(styles.gridAutoRows) || 90;
+  const cellW = (rect.width - gap * (DEVICE_GRID_COLS - 1)) / DEVICE_GRID_COLS;
+  return { rect, gap, cellW, rowHeight };
+}
+
+function pointToCell(clientX, clientY, metrics) {
+  const x = clientX - metrics.rect.left;
+  const y = clientY - metrics.rect.top;
+  const col = clamp(Math.floor(x / (metrics.cellW + metrics.gap)), 0, DEVICE_GRID_COLS - 1);
+  const row = Math.max(0, Math.floor(y / (metrics.rowHeight + metrics.gap)));
+  return { col, row };
+}
+
+function wireTileDrag(row, handle, server, entity) {
+  handle.addEventListener("pointerdown", (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const list = el("devices-list");
+    const metrics = getGridMetrics();
+    const start = tileFootprint(entity);
+    row.classList.add("dragging");
+    handle.setPointerCapture(e.pointerId);
+
+    const ghost = document.createElement("div");
+    ghost.className = "grid-drop-ghost";
+    ghost.style.gridColumn = row.style.gridColumn;
+    ghost.style.gridRow = row.style.gridRow;
+    list.appendChild(ghost);
+
+    let targetCol = start.col;
+    let targetRow = start.row;
+
+    const onMove = (moveEvent) => {
+      const cell = pointToCell(moveEvent.clientX, moveEvent.clientY, metrics);
+      targetCol = clamp(cell.col, 0, DEVICE_GRID_COLS - start.w);
+      targetRow = cell.row;
+      ghost.style.gridColumn = `${targetCol + 1} / span ${start.w}`;
+      ghost.style.gridRow = `${targetRow + 1} / span ${start.h}`;
+    };
+
+    const onUp = async () => {
+      handle.removeEventListener("pointermove", onMove);
+      handle.removeEventListener("pointerup", onUp);
+      handle.removeEventListener("pointercancel", onUp);
+      row.classList.remove("dragging");
+      ghost.remove();
+
+      if (targetCol === start.col && targetRow === start.row) return;
+
+      const dropRect = { col: targetCol, row: targetRow, w: start.w, h: start.h };
+      const others = server.entities
+        .filter((en) => en.entity_id !== entity.entity_id)
+        .map((en) => ({ entity: en, ...tileFootprint(en) }));
+      const overlapping = others.filter((o) => rectsOverlap(dropRect, o));
+
+      const updates = [];
+      if (overlapping.length === 0) {
+        updates.push({ entity_id: entity.entity_id, grid_col: targetCol, grid_row: targetRow, grid_w: start.w, grid_h: start.h });
+      } else if (overlapping.length === 1 && overlapping[0].w === start.w && overlapping[0].h === start.h) {
+
+        const other = overlapping[0];
+        updates.push({ entity_id: entity.entity_id, grid_col: targetCol, grid_row: targetRow, grid_w: start.w, grid_h: start.h });
+        updates.push({ entity_id: other.entity.entity_id, grid_col: start.col, grid_row: start.row, grid_w: other.w, grid_h: other.h });
+      } else {
+
+        return;
+      }
+
+      for (const update of updates) {
+        const target = server.entities.find((en) => en.entity_id === update.entity_id);
+        if (target) {
+          target.grid_col = update.grid_col;
+          target.grid_row = update.grid_row;
+          target.grid_w = update.grid_w;
+          target.grid_h = update.grid_h;
+        }
+      }
+      renderDevices(server);
+      await persistDeviceLayout(server.id, updates);
+    };
+
+    handle.addEventListener("pointermove", onMove);
+    handle.addEventListener("pointerup", onUp);
+    handle.addEventListener("pointercancel", onUp);
+  });
+}
+
+const TILE_ZOOM_MIN = -3;
+const TILE_ZOOM_MAX = 3;
+const TILE_ZOOM_STEP = 0.12;
+
+function tileZoomValue(level) {
+  return 1 + clamp(level, TILE_ZOOM_MIN, TILE_ZOOM_MAX) * TILE_ZOOM_STEP;
+}
+
+async function adjustContentScale(server, entity, delta) {
+  const current = entity.content_scale ?? 0;
+  const next = clamp(current + delta, TILE_ZOOM_MIN, TILE_ZOOM_MAX);
+  if (next === current) return;
+
+  entity.content_scale = next;
+  const row = document.querySelector(`.device-row[data-entity-id="${entity.entity_id}"]`);
+  if (row) row.style.setProperty("--tile-zoom", tileZoomValue(next));
+
+  try {
+    await invoke("set_entity_content_scale", { serverId: server.id, entityId: entity.entity_id, scale: next });
+  } catch (err) {
+    showToast("Couldn't Save Zoom", String(err));
+  }
+}
+
+function wireTileResize(row, handle, server, entity) {
+  handle.addEventListener("pointerdown", (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const metrics = getGridMetrics();
+    const start = tileFootprint(entity);
+    const startX = e.clientX;
+    const startY = e.clientY;
+    handle.setPointerCapture(e.pointerId);
+
+    const others = server.entities
+      .filter((en) => en.entity_id !== entity.entity_id)
+      .map((en) => tileFootprint(en));
+
+    let finalW = start.w;
+    let finalH = start.h;
+
+    const onMove = (moveEvent) => {
+      const deltaCols = Math.round((moveEvent.clientX - startX) / (metrics.cellW + metrics.gap));
+      const deltaRows = Math.round((moveEvent.clientY - startY) / (metrics.rowHeight + metrics.gap));
+
+      let w = clamp(start.w + deltaCols, DEVICE_GRID_MIN_SPAN, Math.min(DEVICE_GRID_MAX_SPAN, DEVICE_GRID_COLS - start.col));
+      let h = clamp(start.h + deltaRows, DEVICE_GRID_MIN_SPAN, DEVICE_GRID_MAX_SPAN);
+
+      while (w > DEVICE_GRID_MIN_SPAN && others.some((o) => rectsOverlap({ col: start.col, row: start.row, w, h }, o))) w--;
+      while (h > DEVICE_GRID_MIN_SPAN && others.some((o) => rectsOverlap({ col: start.col, row: start.row, w, h }, o))) h--;
+
+      finalW = w;
+      finalH = h;
+      row.style.gridColumn = `${start.col + 1} / span ${w}`;
+      row.style.gridRow = `${start.row + 1} / span ${h}`;
+    };
+
+    const onUp = async () => {
+      handle.removeEventListener("pointermove", onMove);
+      handle.removeEventListener("pointerup", onUp);
+      handle.removeEventListener("pointercancel", onUp);
+
+      if (finalW === start.w && finalH === start.h) return;
+      entity.grid_w = finalW;
+      entity.grid_h = finalH;
+      entity.grid_col = start.col;
+      entity.grid_row = start.row;
+      await persistDeviceLayout(server.id, [
+        { entity_id: entity.entity_id, grid_col: start.col, grid_row: start.row, grid_w: finalW, grid_h: finalH },
+      ]);
+    };
+
+    handle.addEventListener("pointermove", onMove);
+    handle.addEventListener("pointerup", onUp);
+    handle.addEventListener("pointercancel", onUp);
+  });
+}
+
+function updateDeviceIcon(iconEl, entity) {
+  iconEl.textContent = ENTITY_ICON[entity.entity_type] || "❔";
+  if (!entity.icon) return;
+  getItemIcon(entity.icon).then((src) => {
+    if (!src) return;
+    iconEl.innerHTML = "";
+    const img = document.createElement("img");
+    img.className = "device-custom-icon";
+    img.src = src;
+    img.alt = "";
+    iconEl.appendChild(img);
+  });
+}
+
+function openIconPicker(server, entity, iconEl) {
+  const overlay = document.createElement("div");
+  overlay.className = "icon-picker-overlay";
+  overlay.innerHTML = `
+    <div class="icon-picker">
+      <div class="icon-picker-header">
+        <input type="text" class="icon-picker-search" placeholder="Search items…" />
+        <button class="icon-btn icon-picker-close" title="Close">✕</button>
+      </div>
+      <div class="icon-picker-grid"></div>
+      <div class="icon-picker-footer">
+        <button class="settings-btn icon-picker-reset">Use default icon</button>
+      </div>
+    </div>
+  `;
+  document.body.appendChild(overlay);
+
+  const searchInput = overlay.querySelector(".icon-picker-search");
+  const grid = overlay.querySelector(".icon-picker-grid");
+
+  const close = () => overlay.remove();
+  overlay.querySelector(".icon-picker-close").addEventListener("click", close);
+  overlay.addEventListener("click", (e) => {
+    if (e.target === overlay) close();
+  });
+
+  overlay.querySelector(".icon-picker-reset").addEventListener("click", async () => {
+    try {
+      await invoke("set_entity_icon", { serverId: server.id, entityId: entity.entity_id, shortname: null });
+      entity.icon = null;
+      updateDeviceIcon(iconEl, entity);
+    } catch (err) {
+      showToast("Couldn't Update Icon", String(err));
+    }
+    close();
+  });
+
+  const selectIcon = async (shortname) => {
+    try {
+      await invoke("set_entity_icon", { serverId: server.id, entityId: entity.entity_id, shortname });
+      entity.icon = shortname;
+      updateDeviceIcon(iconEl, entity);
+    } catch (err) {
+      showToast("Couldn't Update Icon", String(err));
+    }
+    close();
+  };
+
+  function runSearch(query) {
+    grid.innerHTML = "";
+    const q = query.trim().toLowerCase();
+
+    if (!state.gameFolder) {
+      grid.innerHTML = `<div class="empty-panel-hint">Set up item icons (bottom of the sidebar) to browse icons here.</div>`;
+      return;
+    }
+    if (!q) {
+      grid.innerHTML = `<div class="empty-panel-hint">Type to search item icons…</div>`;
+      return;
+    }
+
+    const matches = [...state.items.values()]
+      .filter((info) => info.n.toLowerCase().includes(q) || info.s.toLowerCase().includes(q))
+      .slice(0, 60);
+
+    if (matches.length === 0) {
+      grid.innerHTML = `<div class="empty-panel-hint">No matching items.</div>`;
+      return;
+    }
+
+    for (const info of matches) {
+      const btn = document.createElement("button");
+      btn.className = "icon-picker-option";
+      btn.title = info.n;
+
+      const iconWrap = document.createElement("span");
+      iconWrap.className = "item-icon-wrap";
+      iconWrap.textContent = info.n.slice(0, 2).toUpperCase();
+      btn.appendChild(iconWrap);
+
+      btn.addEventListener("click", () => selectIcon(info.s));
+      grid.appendChild(btn);
+
+      getItemIcon(info.s).then((src) => {
+        if (!src) return;
+        iconWrap.textContent = "";
+        const img = document.createElement("img");
+        img.className = "item-icon";
+        img.src = src;
+        img.alt = info.n;
+        iconWrap.appendChild(img);
+      });
+    }
+  }
+
+  searchInput.addEventListener("input", () => runSearch(searchInput.value));
+  runSearch("");
+  searchInput.focus();
+}
+
+function wireRename(row, serverId, entity) {
+  const nameSpan = row.querySelector(".device-name");
+  const input = row.querySelector(".device-name-input");
+  const renameBtn = row.querySelector(".rename-btn");
+
+  const startEdit = () => {
+    input.value = entity.name || "";
+    nameSpan.hidden = true;
+    input.hidden = false;
+    input.focus();
+    input.select();
+  };
+
+  const commit = async () => {
+    const newName = input.value.trim();
+    input.hidden = true;
+    nameSpan.hidden = false;
+    if (!newName || newName === entity.name) return;
+    const previous = entity.name;
+    entity.name = newName;
+    nameSpan.textContent = newName;
+    try {
+      await invoke("rename_entity", { serverId, entityId: entity.entity_id, name: newName });
+      renderSidebar();
+    } catch (err) {
+      entity.name = previous;
+      nameSpan.textContent = previous;
+      showToast("Rename Failed", String(err));
+    }
+  };
+
+  renameBtn.addEventListener("click", startEdit);
+  nameSpan.addEventListener("click", startEdit);
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") input.blur();
+    if (e.key === "Escape") {
+      input.value = entity.name || "";
+      input.blur();
+    }
+  });
+  input.addEventListener("blur", commit);
+}
+
+function renderDeviceDetails(row, entity) {
+  const details = row.querySelector(".device-details");
+
+  if (entity.entity_type === 2) {
+
+    if (entity.last_alarm_message) {
+      details.innerHTML = `<div class="alarm-last">🚨 ${escapeHtml(entity.last_alarm_message)} <span class="when">${relativeTime(entity.last_alarm_at)}</span></div>`;
+    } else {
+      details.innerHTML = `<div class="empty-panel-hint">No alarm triggers yet.</div>`;
+    }
+    return;
+  }
+
+  if (entity.entity_type === 3) {
+    renderStorageDetails(details, row, entity);
+    return;
+  }
+
+  details.innerHTML = "";
+}
+
+const MATERIAL_SHORTNAMES = new Set([
+  "wood",
+  "stones",
+  "metal.ore",
+  "metal.fragments",
+  "metal.refined",
+  "hq.metal.ore",
+  "sulfur",
+  "sulfur.ore",
+  "cloth",
+  "leather",
+  "scrap",
+  "gunpowder",
+  "lowgradefuel",
+  "charcoal",
+  "crude.oil",
+  "fat.animal",
+  "fat.vegetable",
+  "fat.tallow",
+  "bone.fragments",
+]);
+
+function isMaterialItem(itemId) {
+  const shortname = itemShortname(itemId);
+  return shortname ? MATERIAL_SHORTNAMES.has(shortname) : false;
+}
+
+function isToolCupboard(entity) {
+  const p = entity.payload;
+  if (!p) return false;
+  return p.has_protection === true || p.capacity === 24;
+}
+
+function upkeepText(hasProtection, protectionExpiry) {
+  if (!hasProtection || !protectionExpiry) return "No upkeep";
+  const remainingSec = protectionExpiry - Math.floor(Date.now() / 1000);
+  if (remainingSec <= 0) return "Upkeep expired";
+  const days = Math.floor(remainingSec / 86400);
+  const hours = Math.floor((remainingSec % 86400) / 3600);
+  const mins = Math.floor((remainingSec % 3600) / 60);
+  if (days > 0) return `Upkeep ${days}d ${hours}h`;
+  if (hours > 0) return `Upkeep ${hours}h ${mins}m`;
+  return `Upkeep ${mins}m`;
+}
+
+function formatQty(n) {
+  if (n >= 1000) return `${Math.round(n / 100) / 10}k`;
+  return String(n);
+}
+
+function buildMiniChip(item) {
+  const chip = document.createElement("span");
+  chip.className = "mini-chip";
+  const name = itemName(item.item_id);
+  chip.title = `${name} x${item.quantity}`;
+
+  const iconWrap = document.createElement("span");
+  iconWrap.className = "mini-icon";
+  chip.appendChild(iconWrap);
+
+  const qty = document.createElement("span");
+  qty.className = "mini-qty";
+  qty.textContent = formatQty(item.quantity);
+  chip.appendChild(qty);
+
+  getItemIcon(itemShortname(item.item_id)).then((src) => {
+    if (!src) return;
+    const img = document.createElement("img");
+    img.src = src;
+    img.alt = name;
+    iconWrap.appendChild(img);
+  });
+
+  return chip;
+}
+
+function renderMiniSummary(container, entity) {
+  container.innerHTML = "";
+  const { items, capacity, has_protection, protection_expiry } = entity.payload;
+  const isTC = isToolCupboard(entity);
+
+  if (!items || items.length === 0) {
+    const empty = document.createElement("span");
+    empty.className = "mini-empty";
+    empty.textContent = "Empty";
+    container.appendChild(empty);
+  } else {
+    const highlight = isTC ? items.filter((i) => isMaterialItem(i.item_id)) : items;
+    const toShow = highlight.slice(0, 6);
+    for (const item of toShow) container.appendChild(buildMiniChip(item));
+    if (highlight.length > toShow.length) {
+      const more = document.createElement("span");
+      more.className = "mini-more";
+      more.textContent = `+${highlight.length - toShow.length}`;
+      container.appendChild(more);
+    }
+  }
+
+  const meta = document.createElement("span");
+  meta.className = "mini-meta";
+  let metaText = `${items ? items.length : 0}${capacity ? `/${capacity}` : ""}`;
+  if (isTC) metaText += ` · ${upkeepText(has_protection, protection_expiry)}`;
+  meta.textContent = metaText;
+  container.appendChild(meta);
+}
+
+function checkThresholdAlerts(entity, payload) {
+  const alerts = entity.threshold_alerts || [];
+  if (alerts.length === 0) return;
+
+  for (const alert of alerts) {
+    const qty = (payload.items || [])
+      .filter((i) => i.item_id === alert.item_id)
+      .reduce((sum, i) => sum + i.quantity, 0);
+    const crossed = alert.direction === "below" ? qty < alert.threshold : qty > alert.threshold;
+    const key = `${entity.entity_id}:${alert.id}`;
+    const wasCrossed = state.thresholdAlertRuntime.get(key) || false;
+    state.thresholdAlertRuntime.set(key, crossed);
+
+    if (crossed && !wasCrossed) {
+      const title = "Storage Threshold Alert";
+      const body = `${entity.name}: ${itemName(alert.item_id)} is ${alert.direction} ${alert.threshold} (currently ${qty})`;
+      showToast(title, body);
+      if (state.notificationSettings.storage_threshold !== false) {
+        invoke("notify_local", { title, body }).catch(() => {});
+      }
+    }
+  }
+}
+
+function openThresholdAlertsModal(server, entity) {
+  const overlay = document.createElement("div");
+  overlay.className = "modal-overlay";
+  overlay.innerHTML = `
+    <div class="modal-box threshold-modal">
+      <h2></h2>
+      <div class="threshold-alert-list"></div>
+      <form id="add-threshold-form">
+        <select id="threshold-item-select"></select>
+        <select id="threshold-direction-select">
+          <option value="below">Below</option>
+          <option value="above">Above</option>
+        </select>
+        <input type="number" id="threshold-value-input" min="0" step="1" placeholder="Qty" required />
+        <button type="submit" class="settings-btn">Add</button>
+      </form>
+      <div class="modal-actions">
+        <button class="settings-btn" id="threshold-close-btn">Close</button>
+      </div>
+    </div>
+  `;
+  overlay.querySelector("h2").textContent = `Storage Alerts — ${entity.name}`;
+
+  const itemSelect = overlay.querySelector("#threshold-item-select");
+  const sortedItems = [...state.items.entries()].sort((a, b) => a[1].n.localeCompare(b[1].n));
+  for (const [itemId, info] of sortedItems) {
+    const opt = document.createElement("option");
+    opt.value = itemId;
+    opt.textContent = info.n;
+    itemSelect.appendChild(opt);
+  }
+
+  function renderList() {
+    const listEl = overlay.querySelector(".threshold-alert-list");
+    listEl.innerHTML = "";
+    const alerts = entity.threshold_alerts || [];
+    if (alerts.length === 0) {
+      listEl.innerHTML = `<p class="empty-panel-hint">No alerts configured for this device yet.</p>`;
+      return;
+    }
+    for (const alert of alerts) {
+      const row = document.createElement("div");
+      row.className = "threshold-alert-row";
+      row.innerHTML = `<span class="threshold-alert-text"></span><button class="icon-btn remove-btn" title="Remove">✕</button>`;
+      row.querySelector(".threshold-alert-text").textContent =
+        `Notify when ${itemName(alert.item_id)} goes ${alert.direction} ${alert.threshold}`;
+      row.querySelector(".remove-btn").addEventListener("click", async () => {
+        try {
+          await invoke("remove_threshold_alert", {
+            serverId: server.id,
+            entityId: entity.entity_id,
+            alertId: alert.id,
+          });
+          entity.threshold_alerts = (entity.threshold_alerts || []).filter((a) => a.id !== alert.id);
+          renderList();
+          const row = document.querySelector(`.device-row[data-entity-id="${entity.entity_id}"]`);
+          if (row) renderDeviceDetails(row, entity);
+        } catch (err) {
+          showToast("Couldn't Remove Alert", String(err));
+        }
+      });
+      listEl.appendChild(row);
+    }
+  }
+  renderList();
+
+  document.body.appendChild(overlay);
+  const close = () => overlay.remove();
+  overlay.addEventListener("click", (e) => {
+    if (e.target === overlay) close();
+  });
+  overlay.querySelector("#threshold-close-btn").addEventListener("click", close);
+
+  overlay.querySelector("#add-threshold-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const itemId = parseInt(itemSelect.value, 10);
+    const direction = overlay.querySelector("#threshold-direction-select").value;
+    const threshold = parseInt(overlay.querySelector("#threshold-value-input").value, 10);
+    if (!Number.isFinite(itemId) || !Number.isFinite(threshold) || threshold < 0) return;
+    try {
+      const alert = await invoke("add_threshold_alert", {
+        serverId: server.id,
+        entityId: entity.entity_id,
+        itemId,
+        threshold,
+        direction,
+      });
+      entity.threshold_alerts = [...(entity.threshold_alerts || []), alert];
+      renderList();
+      overlay.querySelector("#threshold-value-input").value = "";
+      const row = document.querySelector(`.device-row[data-entity-id="${entity.entity_id}"]`);
+      if (row) renderDeviceDetails(row, entity);
+    } catch (err) {
+      showToast("Couldn't Add Alert", String(err));
+    }
+  });
+}
+
+function renderStorageDetails(details, row, entity) {
+  if (!entity.payload) {
+    details.innerHTML = `<div class="empty-panel-hint">Loading contents…</div>`;
+    return;
+  }
+
+  const { items, capacity } = entity.payload;
+  const expanded = entity.detailsExpanded === true;
+
+  details.innerHTML = "";
+
+  const header = document.createElement("div");
+  header.className = "storage-collapse-header";
+  const chevron = document.createElement("span");
+  chevron.className = "collapse-chevron";
+  chevron.textContent = expanded ? "▾" : "▸";
+  header.appendChild(chevron);
+
+  const miniSummary = document.createElement("div");
+  miniSummary.className = "storage-mini-summary";
+  renderMiniSummary(miniSummary, entity);
+  header.appendChild(miniSummary);
+
+  header.addEventListener("click", () => {
+    entity.detailsExpanded = !expanded;
+    renderStorageDetails(details, row, entity);
+  });
+  details.appendChild(header);
+
+  if (!expanded) return;
+
+  const expandedWrap = document.createElement("div");
+  expandedWrap.className = "storage-expanded";
+
+  const viewMode = entity.viewMode || "grid";
+  const toolbar = document.createElement("div");
+  toolbar.className = "storage-toolbar";
+  const summary = document.createElement("span");
+  summary.className = "storage-summary";
+  let summaryText = `${items.length} stack${items.length === 1 ? "" : "s"}${capacity ? ` / ${capacity} slots` : ""}`;
+  if (isToolCupboard(entity)) {
+    summaryText += ` · ${upkeepText(entity.payload.has_protection, entity.payload.protection_expiry)}`;
+  }
+  summary.textContent = summaryText;
+  toolbar.appendChild(summary);
+
+  const toolbarBtns = document.createElement("div");
+  toolbarBtns.className = "storage-toolbar-btns";
+
+  const alertsBtn = document.createElement("button");
+  alertsBtn.className = "view-toggle-btn";
+  const alertCount = (entity.threshold_alerts || []).length;
+  alertsBtn.textContent = alertCount > 0 ? `🔔 Alerts (${alertCount})` : "🔔 Alerts";
+  alertsBtn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    const server = state.servers.get(state.activeServerId);
+    if (server) openThresholdAlertsModal(server, entity);
+  });
+  toolbarBtns.appendChild(alertsBtn);
+
+  if (items && items.length > 0) {
+    const toggleBtn = document.createElement("button");
+    toggleBtn.className = "view-toggle-btn";
+    toggleBtn.textContent = viewMode === "grid" ? "List view" : "Grid view";
+    toggleBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      entity.viewMode = viewMode === "grid" ? "list" : "grid";
+      renderStorageDetails(details, row, entity);
+    });
+    toolbarBtns.appendChild(toggleBtn);
+  }
+  toolbar.appendChild(toolbarBtns);
+  expandedWrap.appendChild(toolbar);
+
+  if (!items || items.length === 0) {
+    const empty = document.createElement("div");
+    empty.className = "empty-panel-hint";
+    empty.textContent = "Empty";
+    expandedWrap.appendChild(empty);
+  } else if (viewMode === "list") {
+    expandedWrap.appendChild(buildStorageList(items));
+  } else if (isToolCupboard(entity)) {
+    const materials = items.filter((i) => isMaterialItem(i.item_id));
+    const tools = items.filter((i) => !isMaterialItem(i.item_id));
+    const wrap = document.createElement("div");
+    wrap.appendChild(buildStorageGridSection("Tools & Items", tools));
+    wrap.appendChild(buildStorageGridSection("Materials", materials));
+    expandedWrap.appendChild(wrap);
+  } else {
+    expandedWrap.appendChild(buildStorageGrid(items, capacity));
+  }
+
+  expandedWrap.addEventListener("click", (e) => e.stopPropagation());
+  details.appendChild(expandedWrap);
+}
+
+function buildStorageList(items) {
+  const wrap = document.createElement("div");
+  wrap.className = "storage-items";
+  for (const item of items) {
+    const row = document.createElement("div");
+    row.className = "storage-item";
+    const label = document.createElement("span");
+    label.textContent = itemName(item.item_id) + (item.item_is_blueprint ? " (BP)" : "");
+    const qty = document.createElement("span");
+    qty.textContent = `x${item.quantity}`;
+    row.appendChild(label);
+    row.appendChild(qty);
+    wrap.appendChild(row);
+  }
+  return wrap;
+}
+
+function buildItemSlot(item) {
+  const name = itemName(item.item_id);
+  const slot = document.createElement("div");
+  slot.className = "item-slot";
+  slot.title = `${name} x${item.quantity}${item.item_is_blueprint ? " (Blueprint)" : ""}`;
+
+  const iconWrap = document.createElement("div");
+  iconWrap.className = "item-icon-wrap";
+  iconWrap.textContent = name.slice(0, 2).toUpperCase();
+  slot.appendChild(iconWrap);
+
+  const qty = document.createElement("span");
+  qty.className = "item-qty";
+  qty.textContent = item.quantity;
+  slot.appendChild(qty);
+
+  if (item.item_is_blueprint) {
+    const bp = document.createElement("span");
+    bp.className = "item-bp-badge";
+    bp.textContent = "BP";
+    slot.appendChild(bp);
+  }
+
+  getItemIcon(itemShortname(item.item_id)).then((src) => {
+    if (!src) return;
+    iconWrap.textContent = "";
+    const img = document.createElement("img");
+    img.className = "item-icon";
+    img.src = src;
+    img.alt = name;
+    iconWrap.appendChild(img);
+  });
+
+  return slot;
+}
+
+function buildEmptySlot() {
+  const slot = document.createElement("div");
+  slot.className = "item-slot empty";
+  return slot;
+}
+
+function buildStorageGrid(items, capacity) {
+  const grid = document.createElement("div");
+  grid.className = "storage-grid";
+
+  const slotCount = Math.min(Math.max(capacity || 0, items.length), 200);
+
+  for (let i = 0; i < slotCount; i++) {
+    grid.appendChild(items[i] ? buildItemSlot(items[i]) : buildEmptySlot());
+  }
+  return grid;
+}
+
+function buildStorageGridSection(label, items) {
+  const section = document.createElement("div");
+  section.className = "storage-grid-section";
+
+  const heading = document.createElement("div");
+  heading.className = "storage-grid-label";
+  heading.textContent = label;
+  section.appendChild(heading);
+
+  const grid = document.createElement("div");
+  grid.className = "storage-grid";
+  if (items.length === 0) {
+    grid.appendChild(buildEmptySlot());
+  } else {
+    for (const item of items) grid.appendChild(buildItemSlot(item));
+  }
+  section.appendChild(grid);
+
+  return section;
+}
+
+async function toggleDevice(serverId, entityId, toggleEl) {
+  const nextValue = !toggleEl.classList.contains("on");
+  toggleEl.classList.toggle("on", nextValue);
+  toggleEl.title = nextValue ? "On" : "Off";
+  try {
+    await invoke("toggle_entity", { serverId, entityId, value: nextValue });
+  } catch (err) {
+    toggleEl.classList.toggle("on", !nextValue);
+    toggleEl.title = !nextValue ? "On" : "Off";
+    showToast("Toggle Failed", String(err));
+  }
+}
+
+async function refreshDevice(serverId, entityId) {
+  try {
+    const payload = await invoke("refresh_entity", { serverId, entityId });
+    const server = state.servers.get(serverId);
+    const entity = server?.entities.find((e) => e.entity_id === entityId);
+    if (entity) entity.payload = payload;
+
+    const row = document.querySelector(`.device-row[data-entity-id="${entityId}"]`);
+    if (row && entity) {
+      renderDeviceDetails(row, entity);
+      const toggle = row.querySelector(".toggle");
+      if (toggle) {
+        toggle.classList.toggle("on", !!payload.value);
+        toggle.title = payload.value ? "On" : "Off";
+      }
+    }
+  } catch (err) {
+    showToast("Refresh Failed", String(err));
+  }
+}
+
+async function loadTeamChat(id) {
+  try {
+    const messages = await invoke("get_team_chat", { serverId: id });
+    if (state.activeServerId !== id) return;
+    const container = el("chat-messages");
+    container.innerHTML = "";
+    if (messages.length === 0) {
+      container.innerHTML = `<p class="empty-panel-hint">No team chat messages yet.</p>`;
+    }
+    for (const msg of messages) appendChatMessage(msg);
+    container.scrollTop = container.scrollHeight;
+  } catch (err) {
+    if (state.activeServerId !== id) return;
+    el("chat-messages").innerHTML = `<p class="empty-panel-hint">${escapeHtml(String(err))}</p>`;
+  }
+}
+
+function appendChatMessage(msg) {
+  const container = el("chat-messages");
+  const empty = container.querySelector(".empty-panel-hint");
+  if (empty) empty.remove();
+
+  const div = document.createElement("div");
+  div.className = "chat-msg";
+  const when = msg.time ? new Date(msg.time * 1000).toLocaleTimeString() : "";
+  div.innerHTML = `<span class="who"></span><span class="when"></span><div class="text"></div>`;
+  div.querySelector(".who").textContent = maskPlayerName(msg.steam_id, msg.name || "Unknown");
+  div.querySelector(".when").textContent = when;
+  div.querySelector(".text").textContent = msg.message || "";
+  container.appendChild(div);
+  container.scrollTop = container.scrollHeight;
+}
+
+function setClanChatFormEnabled(enabled) {
+  el("clan-chat-input").disabled = !enabled;
+  el("clan-chat-form").querySelector("button").disabled = !enabled;
+}
+
+async function loadClanChat(id) {
+  try {
+    const messages = await invoke("get_clan_chat", { serverId: id });
+    if (state.activeServerId !== id) return;
+    const container = el("clan-chat-messages");
+    container.innerHTML = "";
+    if (messages.length === 0) {
+      container.innerHTML = `<p class="empty-panel-hint">No clan chat messages yet.</p>`;
+    }
+    for (const msg of messages) appendClanChatMessage(msg);
+    container.scrollTop = container.scrollHeight;
+    setClanChatFormEnabled(true);
+  } catch (err) {
+    if (state.activeServerId !== id) return;
+    if (String(err).includes("no_clan")) {
+      el("clan-chat-panel").hidden = true;
+    } else {
+      el("clan-chat-messages").innerHTML = `<p class="empty-panel-hint">${escapeHtml(String(err))}</p>`;
+    }
+    setClanChatFormEnabled(false);
+  }
+}
+
+function appendClanChatMessage(msg) {
+  const container = el("clan-chat-messages");
+  const empty = container.querySelector(".empty-panel-hint");
+  if (empty) empty.remove();
+
+  const div = document.createElement("div");
+  div.className = "chat-msg";
+  const when = msg.time ? new Date(msg.time * 1000).toLocaleTimeString() : "";
+  div.innerHTML = `<span class="who"></span><span class="when"></span><div class="text"></div>`;
+  div.querySelector(".who").textContent = maskPlayerName(msg.steam_id, msg.name || "Unknown");
+  div.querySelector(".when").textContent = when;
+  div.querySelector(".text").textContent = msg.message || "";
+  container.appendChild(div);
+  container.scrollTop = container.scrollHeight;
+}
+
+function escapeHtml(str) {
+  const d = document.createElement("div");
+  d.textContent = str;
+  return d.innerHTML;
+}
+
+async function updateSteamStatus() {
+  const linked = await invoke("is_steam_linked");
+  el("steam-status").textContent = linked
+    ? "Steam account linked. Pair servers/devices in-game."
+    : "Not linked yet.";
+  el("link-steam-btn").textContent = linked ? "Re-link Steam Account" : "Link Steam Account";
+}
+
+function wireEvents() {
+  el("link-steam-btn").addEventListener("click", async () => {
+    el("link-steam-btn").disabled = true;
+    try {
+      await invoke("link_steam_account");
+    } catch (err) {
+      showToast("Link Failed", String(err));
+    } finally {
+      el("link-steam-btn").disabled = false;
+    }
+  });
+
+  el("remove-server-btn").addEventListener("click", async () => {
+    if (!state.activeServerId) return;
+    const id = state.activeServerId;
+    await invoke("remove_server", { serverId: id });
+    state.activeServerId = null;
+    showNoServerView();
+    refreshServers();
+  });
+
+  const openIconEditor = () => {
+    const server = state.servers.get(state.activeServerId);
+    if (server) openCustomIconModal(server);
+  };
+  el("server-icon-wrap").addEventListener("click", openIconEditor);
+  el("server-icon-wrap").addEventListener("keydown", (e) => {
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      openIconEditor();
+    }
+  });
+
+  el("detect-game-folder-btn").addEventListener("click", async () => {
+    const btn = el("detect-game-folder-btn");
+    btn.disabled = true;
+    try {
+      const found = state.detectedGameFolder || (await invoke("detect_game_folder"));
+      if (!found) {
+        showToast("Not Found", "Couldn't find a Rust install automatically. Try Browse instead.");
+        return;
+      }
+      await invoke("set_game_folder", { path: found });
+      await applyGameFolder(found);
+    } catch (err) {
+      showToast("Setup Failed", String(err));
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  el("browse-game-folder-btn").addEventListener("click", async () => {
+    const btn = el("browse-game-folder-btn");
+    btn.disabled = true;
+    try {
+      const picked = await invoke("pick_game_folder");
+      if (picked) await applyGameFolder(picked);
+    } catch (err) {
+      showToast("Setup Failed", String(err));
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  el("chat-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const input = el("chat-input");
+    const message = input.value.trim();
+    if (!message || !state.activeServerId) return;
+    input.value = "";
+    try {
+      await invoke("send_team_message", { serverId: state.activeServerId, message });
+    } catch (err) {
+      showToast("Send Failed", String(err));
+    }
+  });
+
+  el("clan-chat-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const input = el("clan-chat-input");
+    const message = input.value.trim();
+    if (!message || !state.activeServerId) return;
+    input.value = "";
+    try {
+      await invoke("send_clan_message", { serverId: state.activeServerId, message });
+    } catch (err) {
+      showToast("Send Failed", String(err));
+    }
+  });
+
+  listen("server-paired", (event) => {
+    const server = event.payload;
+    const isNew = !state.servers.has(server.id);
+    state.servers.set(server.id, { ...server, entities: state.servers.get(server.id)?.entities || server.entities });
+    renderSidebar();
+    if (isNew && !state.activeServerId) {
+      selectServer(server.id);
+    }
+  });
+
+  listen("entity-paired", (event) => {
+    const { server_id, entity } = event.payload;
+    const server = state.servers.get(server_id);
+    if (!server) return;
+    const idx = server.entities.findIndex((e) => e.entity_id === entity.entity_id);
+    if (idx >= 0) server.entities[idx] = entity;
+    else server.entities.push(entity);
+    renderSidebar();
+    if (state.activeServerId === server_id) renderDevices(server);
+  });
+
+  listen("notification", (event) => {
+    showToast(event.payload.title, event.payload.body);
+  });
+
+  listen("steam-linked", () => {
+    updateSteamStatus();
+    showToast("Steam Linked", "Your Steam account is now linked to RustNotify.");
+  });
+
+  listen("rustplus-broadcast", (event) => {
+    const { server_id, broadcast } = event.payload;
+    if (server_id !== state.activeServerId) return;
+
+    if (broadcast.team_message?.message) {
+      appendChatMessage(broadcast.team_message.message);
+    }
+
+    if (broadcast.entity_changed) {
+      const { entity_id, payload } = broadcast.entity_changed;
+      const server = state.servers.get(server_id);
+      const entity = server?.entities.find((e) => e.entity_id === entity_id);
+      if (entity) {
+        entity.last_value = payload?.value ?? entity.last_value;
+        entity.payload = payload || entity.payload;
+        if (payload) checkThresholdAlerts(entity, payload);
+      }
+      const row = document.querySelector(`.device-row[data-entity-id="${entity_id}"]`);
+      if (row && entity) {
+        const toggle = row.querySelector(".toggle");
+        if (toggle) {
+          toggle.classList.toggle("on", !!payload?.value);
+          toggle.title = payload?.value ? "On" : "Off";
+        }
+        renderDeviceDetails(row, entity);
+      }
+    }
+
+    if (broadcast.team_changed?.team_info) {
+      const server = state.servers.get(server_id);
+      if (server) server.teamInfo = broadcast.team_changed.team_info;
+      if (state.activeServerTab === "team") {
+        renderTeamPanel(broadcast.team_changed.team_info);
+      } else if (state.activeServerTab === "map") {
+        renderMapMarkers(server);
+      }
+    }
+
+    if (broadcast.clan_message?.message) {
+      appendClanChatMessage(broadcast.clan_message.message);
+    }
+
+    if (broadcast.clan_changed?.clan_info) {
+      const server = state.servers.get(server_id);
+      if (server) server.clanInfo = broadcast.clan_changed.clan_info;
+      if (state.activeServerTab === "clan") {
+        renderClanPanel(broadcast.clan_changed.clan_info);
+      }
+    }
+  });
+
+  listen("entity-alarm", (event) => {
+    const { server_id, entity_id, message, at } = event.payload;
+    const server = state.servers.get(server_id);
+    const entity = server?.entities.find((e) => e.entity_id === entity_id);
+    if (entity) {
+      entity.last_alarm_message = message;
+      entity.last_alarm_at = at;
+    }
+    if (server_id === state.activeServerId) {
+      const row = document.querySelector(`.device-row[data-entity-id="${entity_id}"]`);
+      if (row && entity) renderDeviceDetails(row, entity);
+    }
+  });
+
+  listen("entity-toggled", (event) => {
+    const { server_id, entity_id, value } = event.payload;
+    const server = state.servers.get(server_id);
+    const entity = server?.entities.find((e) => e.entity_id === entity_id);
+    if (entity) entity.last_value = value;
+    if (server_id === state.activeServerId) {
+      const row = document.querySelector(`.device-row[data-entity-id="${entity_id}"]`);
+      const toggle = row?.querySelector(".toggle");
+      if (toggle) {
+        toggle.classList.toggle("on", !!value);
+        toggle.title = value ? "On" : "Off";
+      }
+    }
+  });
+
+  el("dashboard-tab-btn").addEventListener("click", showDashboardTab);
+  el("settings-tab-btn").addEventListener("click", showSettingsTab);
+
+  el("exit-btn").addEventListener("click", async () => {
+    if (state.confirmBeforeExit === false) {
+      await invoke("exit_app");
+      return;
+    }
+    openExitConfirm();
+  });
+
+  el("confirm-exit-checkbox").addEventListener("change", async (e) => {
+    const value = e.target.checked;
+    state.confirmBeforeExit = value;
+    try {
+      await invoke("set_confirm_before_exit", { value });
+    } catch (err) {
+      showToast("Couldn't Save Setting", String(err));
+    }
+  });
+
+  el("check-update-btn").addEventListener("click", () => checkForUpdates(false));
+
+  document.querySelectorAll(".server-tab").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      if (btn.classList.contains("tab-disabled")) return;
+      setServerTab(btn.dataset.tab);
+    });
+  });
+
+  el("map-refresh-btn").addEventListener("click", () => {
+    if (state.activeServerId) loadMap(state.activeServerId);
+  });
+
+  el("map-show-team-toggle").addEventListener("change", (e) => {
+    state.mapSettings.show_team = e.target.checked;
+    saveMapSettings();
+    const server = state.servers.get(state.activeServerId);
+    if (server) renderMapMarkers(server);
+  });
+
+  el("map-show-grid-toggle").addEventListener("change", (e) => {
+    state.mapSettings.show_grid = e.target.checked;
+    saveMapSettings();
+    const server = state.servers.get(state.activeServerId);
+    if (server) renderMapGrid(server);
+  });
+
+  el("map-show-monuments-toggle").addEventListener("change", (e) => {
+    state.mapSettings.show_monuments = e.target.checked;
+    saveMapSettings();
+    const server = state.servers.get(state.activeServerId);
+    if (server) renderMapMonuments(server);
+  });
+
+  el("map-show-tunnels-toggle").addEventListener("change", (e) => {
+    state.mapSettings.show_train_tunnels = e.target.checked;
+    saveMapSettings();
+    const server = state.servers.get(state.activeServerId);
+    if (server) renderMapMonuments(server);
+  });
+
+  el("map-zoom-in-btn").addEventListener("click", () => setMapZoom(state.mapZoom * 1.4));
+  el("map-zoom-out-btn").addEventListener("click", () => setMapZoom(state.mapZoom / 1.4));
+  el("map-zoom-reset-btn").addEventListener("click", resetMapView);
+
+  el("map-add-pin-btn").addEventListener("click", () => setAddingPinMode(!state.addingPin));
+
+  window.addEventListener("resize", () => {
+    if (state.activeServerTab !== "map") return;
+    const server = state.servers.get(state.activeServerId);
+    if (server?.mapInfo) {
+      fitMapContainer(server);
+      applyMapTransform();
+    }
+  });
+
+  const mapViewport = el("map-viewport");
+  mapViewport.addEventListener(
+    "wheel",
+    (e) => {
+      e.preventDefault();
+      const factor = e.deltaY < 0 ? 1.2 : 1 / 1.2;
+      setMapZoom(state.mapZoom * factor, e.clientX, e.clientY);
+    },
+    { passive: false },
+  );
+
+  let pointerDownAt = null;
+
+  mapViewport.addEventListener("pointerdown", (e) => {
+    pointerDownAt = { x: e.clientX, y: e.clientY };
+
+    if (e.target.closest(".map-pin-marker, .map-event-marker, .monument-label")) return;
+    if (state.mapZoom <= MAP_MIN_ZOOM) return;
+    e.preventDefault();
+    state.mapDrag = { startX: e.clientX, startY: e.clientY, panX: state.mapPanX, panY: state.mapPanY };
+    mapViewport.setPointerCapture(e.pointerId);
+    mapViewport.classList.add("dragging");
+  });
+
+  mapViewport.addEventListener("pointermove", (e) => {
+    if (!state.mapDrag) return;
+    state.mapPanX = state.mapDrag.panX + (e.clientX - state.mapDrag.startX);
+    state.mapPanY = state.mapDrag.panY + (e.clientY - state.mapDrag.startY);
+    applyMapTransform();
+  });
+
+  mapViewport.addEventListener("pointerup", (e) => {
+    state.mapDrag = null;
+    mapViewport.classList.remove("dragging");
+
+    const start = pointerDownAt;
+    pointerDownAt = null;
+    if (!state.addingPin || !start) return;
+    if (Math.hypot(e.clientX - start.x, e.clientY - start.y) >= 6) return;
+
+    const server = state.servers.get(state.activeServerId);
+    if (!server?.mapInfo) return;
+
+    const hit = document.elementFromPoint(e.clientX, e.clientY);
+    if (hit && hit.closest(".map-pin-marker, .monument-label, .map-event-marker, .map-player-marker")) return;
+
+    const { x, y } = worldCoordsFromMapClick(e.clientX, e.clientY, server);
+    setAddingPinMode(false);
+    openAddPinModal(server, x, y);
+  });
+
+  mapViewport.addEventListener("pointercancel", () => {
+    state.mapDrag = null;
+    pointerDownAt = null;
+    mapViewport.classList.remove("dragging");
+  });
+
+  el("accent-color-input").addEventListener("input", (e) => {
+    applyAccentTheme(e.target.value);
+  });
+
+  el("accent-color-input").addEventListener("change", async (e) => {
+    try {
+      await invoke("set_accent_color", { hex: e.target.value });
+    } catch (err) {
+      showToast("Couldn't Save Color", String(err));
+    }
+  });
+
+  el("reset-theme-btn").addEventListener("click", async () => {
+    resetAccentTheme();
+    el("accent-color-input").value = getDefaultAccentHex();
+    try {
+      await invoke("reset_accent_color");
+    } catch (err) {
+      showToast("Couldn't Reset Color", String(err));
+    }
+  });
+
+  document.querySelectorAll("#ui-density-controls .segmented-option").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const density = btn.dataset.density;
+      state.uiDensity = density;
+      applyUiDensity(density);
+      try {
+        await invoke("set_ui_density", { density });
+      } catch (err) {
+        showToast("Couldn't Save UI Density", String(err));
+      }
+    });
+  });
+
+  document.querySelectorAll("#icon-fit-controls .segmented-option").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const fit = btn.dataset.fit;
+      state.iconFit = fit;
+      applyIconFit(fit);
+      try {
+        await invoke("set_icon_fit", { fit });
+      } catch (err) {
+        showToast("Couldn't Save Icon Fit", String(err));
+      }
+    });
+  });
+
+  for (const [id, key] of MAP_COLOR_INPUTS) {
+    el(id).addEventListener("input", (e) => {
+      state.mapSettings[key] = e.target.value;
+      applyMapSettings();
+      refreshActiveMapMonuments();
+    });
+    el(id).addEventListener("change", saveMapSettings);
+  }
+
+  el("reset-map-colors-btn").addEventListener("click", async () => {
+    for (const [id, key] of MAP_COLOR_INPUTS) {
+      state.mapSettings[key] = null;
+      el(id).value = DEFAULT_MAP_COLORS[key];
+    }
+    applyMapSettings();
+    refreshActiveMapMonuments();
+    try {
+      await invoke("set_map_settings", { settings: state.mapSettings });
+    } catch (err) {
+      showToast("Couldn't Reset Map Colors", String(err));
+    }
+  });
+
+  el("monument-override-add-btn").addEventListener("click", async () => {
+    const name = el("monument-override-select").value;
+    const color = el("monument-override-color-input").value;
+    if (!name) return;
+    state.mapSettings.monument_colors[name] = color;
+    renderMonumentOverrideList();
+    await saveMapSettings();
+    refreshActiveMapMonuments();
+  });
+
+  document.querySelectorAll(".settings-section-toggle").forEach((toggle) => {
+    const body = toggle.nextElementSibling;
+    const toggleSection = () => {
+      const expanded = toggle.getAttribute("aria-expanded") === "true";
+      toggle.setAttribute("aria-expanded", String(!expanded));
+      body.hidden = expanded;
+    };
+    toggle.addEventListener("click", toggleSection);
+    toggle.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        toggleSection();
+      }
+    });
+  });
+
+  el("streamer-mode-checkbox").addEventListener("change", async (e) => {
+    state.streamerMode = e.target.checked;
+    state.streamerAliasMap.clear();
+    applyStreamerModeToUI();
+    try {
+      await invoke("set_streamer_mode", { value: state.streamerMode });
+    } catch (err) {
+      showToast("Couldn't Save Setting", String(err));
+    }
+  });
+
+  for (const [id, key] of NOTIF_SETTINGS_INPUTS) {
+    el(id).addEventListener("change", async (e) => {
+      state.notificationSettings[key] = e.target.checked;
+      try {
+        await invoke("set_notification_settings", { settings: state.notificationSettings });
+      } catch (err) {
+        showToast("Couldn't Save Setting", String(err));
+      }
+    });
+  }
+
+  el("death-history-limit-save-btn").addEventListener("click", async () => {
+    const value = parseInt(el("death-history-limit-input").value, 10);
+    if (!Number.isFinite(value) || value < 1) return;
+    const clamped = Math.min(200, Math.max(1, value));
+    el("death-history-limit-input").value = clamped;
+    state.deathHistoryLimit = clamped;
+    try {
+      await invoke("set_death_history_limit", { limit: clamped });
+      showToast("Setting Saved", `Death history will keep the last ${clamped} entries per server.`);
+    } catch (err) {
+      showToast("Couldn't Save Setting", String(err));
+    }
+  });
+
+  el("clear-death-log-btn").addEventListener("click", async () => {
+    if (!state.activeServerId) return;
+    try {
+      await invoke("clear_death_log", { serverId: state.activeServerId });
+      const server = state.servers.get(state.activeServerId);
+      if (server) server.death_log = [];
+      renderDeathLog(server);
+    } catch (err) {
+      showToast("Couldn't Clear Death History", String(err));
+    }
+  });
+
+  listen("death-log-updated", async (event) => {
+    const serverId = event.payload;
+    try {
+      const servers = await invoke("list_servers");
+      const updated = servers.find((s) => s.id === serverId);
+      const server = state.servers.get(serverId);
+      if (server && updated) server.death_log = updated.death_log;
+    } catch {
+
+    }
+    if (serverId === state.activeServerId && state.activeServerTab === "team") {
+      renderDeathLog(state.servers.get(serverId));
+    }
+  });
+}
+
+async function checkForUpdates(silent) {
+  const btn = el("check-update-btn");
+  const status = el("update-status");
+  if (state.pendingUpdate) {
+    btn.disabled = true;
+    btn.textContent = "Installing…";
+    status.textContent = "Downloading and installing update…";
+    try {
+      await state.pendingUpdate.downloadAndInstall();
+      await relaunch();
+    } catch (err) {
+      status.textContent = "Update failed.";
+      showToast("Update Failed", String(err));
+      btn.disabled = false;
+      btn.textContent = "Download & Install";
+    }
+    return;
+  }
+
+  btn.disabled = true;
+  if (!silent) status.textContent = "Checking for updates…";
+  try {
+    const update = await checkForUpdate();
+    if (update) {
+      state.pendingUpdate = update;
+      status.textContent = `Version ${update.version} is available.`;
+      btn.textContent = "Download & Install";
+    } else if (!silent) {
+      status.textContent = "You're up to date.";
+    }
+  } catch (err) {
+    if (!silent) status.textContent = "Couldn't check for updates.";
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+async function loadSettings() {
+  state.confirmBeforeExit = await invoke("get_confirm_before_exit").catch(() => true);
+  el("confirm-exit-checkbox").checked = state.confirmBeforeExit;
+
+  const savedAccent = await invoke("get_accent_color").catch(() => null);
+  if (savedAccent) {
+    applyAccentTheme(savedAccent);
+    el("accent-color-input").value = savedAccent;
+  } else {
+    el("accent-color-input").value = getDefaultAccentHex();
+  }
+
+  state.uiDensity = await invoke("get_ui_density").catch(() => "normal");
+  applyUiDensity(state.uiDensity);
+
+  state.iconFit = await invoke("get_icon_fit").catch(() => "cover");
+  applyIconFit(state.iconFit);
+
+  populateMonumentOverrideSelect();
+  const savedMapSettings = await invoke("get_map_settings").catch(() => null);
+  if (savedMapSettings) {
+    state.mapSettings = {
+      grid_color: savedMapSettings.grid_color || null,
+      grid_text_color: savedMapSettings.grid_text_color || null,
+      monument_text_color: savedMapSettings.monument_text_color || null,
+      monument_dot_color: savedMapSettings.monument_dot_color || null,
+      train_tunnel_color: savedMapSettings.train_tunnel_color || null,
+      monument_colors: savedMapSettings.monument_colors || {},
+      show_team: savedMapSettings.show_team !== false,
+      show_grid: savedMapSettings.show_grid !== false,
+      show_monuments: savedMapSettings.show_monuments !== false,
+      show_train_tunnels: savedMapSettings.show_train_tunnels !== false,
+    };
+  }
+  applyMapSettings();
+  for (const [id, key] of MAP_COLOR_INPUTS) {
+    el(id).value = state.mapSettings[key] || DEFAULT_MAP_COLORS[key];
+  }
+  renderMonumentOverrideList();
+  el("map-show-team-toggle").checked = state.mapSettings.show_team;
+  el("map-show-grid-toggle").checked = state.mapSettings.show_grid;
+  el("map-show-monuments-toggle").checked = state.mapSettings.show_monuments;
+  el("map-show-tunnels-toggle").checked = state.mapSettings.show_train_tunnels;
+
+  state.streamerMode = await invoke("get_streamer_mode").catch(() => false);
+  el("streamer-mode-checkbox").checked = state.streamerMode;
+
+  const savedNotif = await invoke("get_notification_settings").catch(() => null);
+  if (savedNotif) state.notificationSettings = savedNotif;
+  for (const [id, key] of NOTIF_SETTINGS_INPUTS) {
+    el(id).checked = state.notificationSettings[key] !== false;
+  }
+
+  state.deathHistoryLimit = await invoke("get_death_history_limit").catch(() => 20);
+  el("death-history-limit-input").value = state.deathHistoryLimit;
+
+  const version = await getVersion().catch(() => null);
+  if (version) el("app-version-hint").textContent = `Version ${version}`;
+  checkForUpdates(true);
+}
+
+window.addEventListener("DOMContentLoaded", async () => {
+  wireEvents();
+  loadItemsDictionary();
+  refreshGameFolderStatus();
+  loadSettings();
+  state.serverOrder = await invoke("get_server_order").catch(() => []);
+  await updateSteamStatus();
+  await refreshServers();
+});

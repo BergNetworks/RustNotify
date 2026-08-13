@@ -1,0 +1,364 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>RustNotify</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <div id="app">
+      <div id="topbar">
+        <div id="topbar-brand">
+          <span id="brand-icon">▲</span>
+          <span id="brand-name">RustNotify</span>
+        </div>
+        <nav id="topbar-tabs">
+          <button id="dashboard-tab-btn" class="topbar-tab active">Dashboard</button>
+          <button id="settings-tab-btn" class="topbar-tab">Settings</button>
+        </nav>
+        <button id="exit-btn" class="topbar-exit-btn" title="Exit RustNotify">Exit</button>
+      </div>
+
+      <div id="app-body">
+        <aside id="sidebar">
+          <button id="link-steam-btn" class="primary-btn">Link Steam Account</button>
+          <p id="steam-status" class="hint"></p>
+
+          <div id="server-list"></div>
+
+          <div id="empty-hint" class="hint" hidden>
+            No servers paired yet. Link your Steam account, then pair a server
+            from the Rust+ menu in-game.
+          </div>
+        </aside>
+
+        <main id="content">
+          <div id="no-server-view" class="center-view">
+            <h1>Welcome to RustNotify</h1>
+            <p>Select a paired server from the left, or link your Steam account to get started.</p>
+          </div>
+
+          <div id="server-view" hidden>
+            <header id="server-header">
+              <div id="server-icon-wrap" title="Click to change server icon" role="button" tabindex="0">
+                <img id="server-img" alt="" />
+                <div id="server-img-fallback" class="icon-fallback"></div>
+                <div id="server-icon-edit-hint">✎</div>
+              </div>
+              <div id="server-header-text">
+                <h1 id="server-name"></h1>
+                <div id="server-desc-row">
+                  <p id="server-desc"></p>
+                  <button id="server-desc-expand-btn" class="icon-btn" title="Show full description" hidden>More</button>
+                </div>
+                <div id="server-meta"></div>
+              </div>
+              <button id="website-btn" class="ghost-btn" title="Visit server website" hidden>
+                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>
+                Website
+              </button>
+              <button id="discord-invite-btn" class="ghost-btn discord-btn" title="Join Discord server" hidden>
+                <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor"><path d="M20.317 4.37a19.79 19.79 0 0 0-4.885-1.515a.074.074 0 0 0-.079.037c-.21.375-.444.864-.608 1.25a18.27 18.27 0 0 0-5.487 0a12.64 12.64 0 0 0-.617-1.25a.077.077 0 0 0-.079-.037A19.736 19.736 0 0 0 3.677 4.37a.07.07 0 0 0-.032.027C.533 9.046-.32 13.58.099 18.057a.082.082 0 0 0 .031.057a19.9 19.9 0 0 0 5.993 3.03a.078.078 0 0 0 .084-.028a14.09 14.09 0 0 0 1.226-1.994a.076.076 0 0 0-.041-.106a13.107 13.107 0 0 1-1.872-.892a.077.077 0 0 1-.008-.128a10.2 10.2 0 0 0 .372-.292a.074.074 0 0 1 .077-.01c3.928 1.793 8.18 1.793 12.061 0a.074.074 0 0 1 .078.01c.12.098.246.198.373.292a.077.077 0 0 1-.006.127a12.3 12.3 0 0 1-1.873.892a.077.077 0 0 0-.041.107c.36.698.772 1.362 1.225 1.993a.076.076 0 0 0 .084.028a19.876 19.876 0 0 0 6.002-3.03a.077.077 0 0 0 .032-.054c.5-5.177-.838-9.674-3.549-13.66a.06.06 0 0 0-.031-.03zM8.02 15.331c-1.183 0-2.157-1.085-2.157-2.419c0-1.333.955-2.419 2.157-2.419c1.211 0 2.176 1.096 2.157 2.419c0 1.334-.955 2.42-2.157 2.42zm7.975 0c-1.183 0-2.157-1.085-2.157-2.419c0-1.333.955-2.419 2.157-2.419c1.21 0 2.176 1.096 2.157 2.419c0 1.334-.946 2.42-2.157 2.42z"/></svg>
+                Discord
+              </button>
+              <button id="remove-server-btn" class="ghost-btn">Remove</button>
+            </header>
+
+            <nav id="server-tabs">
+              <button class="server-tab active" data-tab="overview">Overview</button>
+              <button class="server-tab" data-tab="team">Team</button>
+              <button class="server-tab" data-tab="clan">Clan</button>
+              <button class="server-tab" data-tab="map">Map</button>
+            </nav>
+
+            <div id="overview-panel" class="server-tab-panel">
+              <div id="server-body">
+                <section id="devices-panel" class="panel">
+                  <h2>Smart Devices</h2>
+                  <div id="devices-list"></div>
+                </section>
+              </div>
+            </div>
+
+            <div id="team-panel" class="server-tab-panel" hidden>
+              <div id="team-body">
+                <div id="team-info-col">
+                  <div id="team-list"></div>
+
+                  <section id="death-log-panel" class="panel">
+                    <h2>
+                      Death History
+                      <button id="clear-death-log-btn" class="icon-btn" title="Clear death history">Clear</button>
+                    </h2>
+                    <div id="death-log-list"></div>
+                  </section>
+                </div>
+
+                <section id="chat-panel" class="panel">
+                  <h2>Team Chat</h2>
+                  <div id="chat-messages"></div>
+                  <form id="chat-form">
+                    <input id="chat-input" type="text" placeholder="Message your team..." autocomplete="off" />
+                    <button type="submit">Send</button>
+                  </form>
+                </section>
+              </div>
+            </div>
+
+            <div id="map-panel" class="server-tab-panel" hidden>
+              <div id="map-toolbar">
+                <button id="map-refresh-btn" class="settings-btn">Refresh Map</button>
+                <label class="settings-checkbox">
+                  <input type="checkbox" id="map-show-team-toggle" checked />
+                  Show teammates
+                </label>
+                <label class="settings-checkbox">
+                  <input type="checkbox" id="map-show-grid-toggle" checked />
+                  Show grid
+                </label>
+                <label class="settings-checkbox">
+                  <input type="checkbox" id="map-show-monuments-toggle" checked />
+                  Show monuments
+                </label>
+                <label class="settings-checkbox">
+                  <input type="checkbox" id="map-show-tunnels-toggle" checked />
+                  Show train tunnels
+                </label>
+                <button id="map-add-pin-btn" class="settings-btn" title="Click a spot on the map to drop a labeled pin">📍 Add Pin</button>
+                <div id="map-zoom-controls">
+                  <button id="map-zoom-out-btn" class="settings-btn" title="Zoom out">−</button>
+                  <button id="map-zoom-reset-btn" class="settings-btn" title="Reset view">Reset view</button>
+                  <button id="map-zoom-in-btn" class="settings-btn" title="Zoom in">+</button>
+                </div>
+              </div>
+              <p id="map-status" class="hint" hidden></p>
+              <div id="map-viewport">
+                <div id="map-container">
+                  <img id="map-image" alt="" />
+                  <div id="map-grid"></div>
+                  <div id="map-monuments"></div>
+                  <div id="map-markers"></div>
+                  <div id="map-pins"></div>
+                </div>
+              </div>
+            </div>
+
+            <div id="clan-panel" class="server-tab-panel" hidden>
+              <div id="clan-body">
+                <div id="clan-info-col">
+                  <div id="clan-motd-box" hidden>
+                    <h2>Clan MOTD</h2>
+                    <p id="clan-motd-text"></p>
+                  </div>
+                  <div id="clan-list"></div>
+                </div>
+
+                <section id="clan-chat-panel" class="panel">
+                  <h2>Clan Chat</h2>
+                  <div id="clan-chat-messages"></div>
+                  <form id="clan-chat-form">
+                    <input id="clan-chat-input" type="text" placeholder="Message your clan..." autocomplete="off" />
+                    <button type="submit">Send</button>
+                  </form>
+                </section>
+              </div>
+            </div>
+          </div>
+
+          <div id="settings-view" hidden>
+            <h1>Settings</h1>
+
+            <section class="settings-section">
+              <h2 class="settings-section-toggle" tabindex="0" role="button" aria-expanded="false">
+                <span class="settings-section-chevron">▸</span>
+                Appearance
+              </h2>
+              <div class="settings-section-body" hidden>
+                <p class="hint">
+                  Pick an accent color and RustNotify generates a matching color
+                  scheme for the whole app from it.
+                </p>
+                <div id="appearance-controls">
+                  <label id="accent-color-label" class="color-picker-label" for="accent-color-input">
+                    <input type="color" class="color-picker-input" id="accent-color-input" value="#ce6b2c" />
+                    <span>Accent color</span>
+                  </label>
+                  <button id="reset-theme-btn" class="settings-btn">Reset to default</button>
+                </div>
+
+                <div class="settings-subsection">
+                  <h3>UI Density</h3>
+                  <p class="hint">Controls how much padding/spacing the sidebar, panels, and settings use.</p>
+                  <div id="ui-density-controls" class="segmented-control">
+                    <button type="button" class="segmented-option" data-density="compact">Compact</button>
+                    <button type="button" class="segmented-option active" data-density="normal">Normal</button>
+                    <button type="button" class="segmented-option" data-density="spacious">Spacious</button>
+                  </div>
+                </div>
+
+                <div class="settings-subsection">
+                  <h3>Server Icon Fit</h3>
+                  <p class="hint">How server icons (sidebar, header, and the icon picker preview) fit their box when the image's proportions don't match.</p>
+                  <div id="icon-fit-controls" class="segmented-control">
+                    <button type="button" class="segmented-option active" data-fit="cover">Cover (crop to fill)</button>
+                    <button type="button" class="segmented-option" data-fit="contain">Contain (show whole image)</button>
+                    <button type="button" class="segmented-option" data-fit="fill">Stretch to fill</button>
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            <section class="settings-section">
+              <h2 class="settings-section-toggle" tabindex="0" role="button" aria-expanded="false">
+                <span class="settings-section-chevron">▸</span>
+                Map Colors
+              </h2>
+              <div class="settings-section-body" hidden>
+                <p class="hint">
+                  Customize the map's grid lines, coordinate labels, and monument
+                  markers. Applies to every paired server's map.
+                </p>
+                <div id="map-color-controls">
+                  <label class="color-picker-label" for="map-grid-color-input">
+                    <input type="color" class="color-picker-input" id="map-grid-color-input" value="#ffffff" />
+                    <span>Grid lines</span>
+                  </label>
+                  <label class="color-picker-label" for="map-grid-text-color-input">
+                    <input type="color" class="color-picker-input" id="map-grid-text-color-input" value="#ffffff" />
+                    <span>Grid labels</span>
+                  </label>
+                  <label class="color-picker-label" for="map-monument-text-color-input">
+                    <input type="color" class="color-picker-input" id="map-monument-text-color-input" value="#f2d98a" />
+                    <span>Monument labels</span>
+                  </label>
+                  <label class="color-picker-label" for="map-monument-dot-color-input">
+                    <input type="color" class="color-picker-input" id="map-monument-dot-color-input" value="#f2d98a" />
+                    <span>Monument dots</span>
+                  </label>
+                  <label class="color-picker-label" for="map-train-tunnel-color-input">
+                    <input type="color" class="color-picker-input" id="map-train-tunnel-color-input" value="#6ec6ff" />
+                    <span>Train tunnels</span>
+                  </label>
+                </div>
+                <button id="reset-map-colors-btn" class="settings-btn">Reset map colors to default</button>
+
+                <div class="settings-subsection">
+                  <h3>Monument color overrides</h3>
+                  <p class="hint">Give specific monument types their own color on the map.</p>
+                  <div id="monument-override-controls">
+                    <select id="monument-override-select"></select>
+                    <input type="color" class="color-picker-input" id="monument-override-color-input" value="#ff5555" />
+                    <button id="monument-override-add-btn" class="settings-btn">Add</button>
+                  </div>
+                  <div id="monument-override-list"></div>
+                </div>
+              </div>
+            </section>
+
+            <section class="settings-section">
+              <h2 class="settings-section-toggle" tabindex="0" role="button" aria-expanded="false">
+                <span class="settings-section-chevron">▸</span>
+                Item Icons
+              </h2>
+              <div class="settings-section-body" hidden>
+                <p class="hint">
+                  RustNotify can pull real item icons from your local Rust install
+                  (<code>Bundles/items</code>) to show in Storage Monitor contents and
+                  as custom device icons.
+                </p>
+                <div id="game-folder-status" class="hint">Item icons: not configured</div>
+                <div id="game-folder-actions">
+                  <button id="detect-game-folder-btn" class="settings-btn">Auto-detect</button>
+                  <button id="browse-game-folder-btn" class="settings-btn">Browse…</button>
+                </div>
+              </div>
+            </section>
+
+            <section class="settings-section">
+              <h2 class="settings-section-toggle" tabindex="0" role="button" aria-expanded="false">
+                <span class="settings-section-chevron">▸</span>
+                Privacy
+              </h2>
+              <div class="settings-section-body" hidden>
+                <label class="settings-checkbox">
+                  <input type="checkbox" id="streamer-mode-checkbox" />
+                  Streamer mode
+                </label>
+                <p class="hint">
+                  Masks the server name and every player's name/avatar (team, clan,
+                  chat, and map) throughout the app. Useful while screen-sharing.
+                </p>
+              </div>
+            </section>
+
+            <section class="settings-section">
+              <h2 class="settings-section-toggle" tabindex="0" role="button" aria-expanded="false">
+                <span class="settings-section-chevron">▸</span>
+                Notifications
+              </h2>
+              <div class="settings-section-body" hidden>
+                <p class="hint">Choose which events should trigger a desktop notification.</p>
+                <label class="settings-checkbox">
+                  <input type="checkbox" id="notif-server-paired-checkbox" />
+                  Server paired
+                </label>
+                <label class="settings-checkbox">
+                  <input type="checkbox" id="notif-entity-paired-checkbox" />
+                  Smart device paired
+                </label>
+                <label class="settings-checkbox">
+                  <input type="checkbox" id="notif-alarms-checkbox" />
+                  Smart Alarm triggers
+                </label>
+                <label class="settings-checkbox">
+                  <input type="checkbox" id="notif-team-death-checkbox" />
+                  Team member deaths
+                </label>
+                <label class="settings-checkbox">
+                  <input type="checkbox" id="notif-storage-threshold-checkbox" />
+                  Storage threshold alerts
+                </label>
+
+                <div class="settings-subsection">
+                  <h3>Death History</h3>
+                  <p class="hint">How many recent deaths to keep per server (oldest are dropped first).</p>
+                  <div id="death-history-limit-controls">
+                    <input type="number" id="death-history-limit-input" min="1" max="200" step="1" />
+                    <button id="death-history-limit-save-btn" class="settings-btn">Save</button>
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            <section class="settings-section">
+              <h2 class="settings-section-toggle" tabindex="0" role="button" aria-expanded="false">
+                <span class="settings-section-chevron">▸</span>
+                General
+              </h2>
+              <div class="settings-section-body" hidden>
+                <label class="settings-checkbox">
+                  <input type="checkbox" id="confirm-exit-checkbox" />
+                  Ask for confirmation before exiting RustNotify
+                </label>
+
+                <div class="settings-subsection">
+                  <h3>Updates</h3>
+                  <p class="hint" id="app-version-hint">Version</p>
+                  <div id="update-controls">
+                    <button id="check-update-btn" class="settings-btn">Check for Updates</button>
+                  </div>
+                  <div id="update-status" class="hint"></div>
+                </div>
+              </div>
+            </section>
+          </div>
+        </main>
+      </div>
+    </div>
+
+    <div id="toast-container"></div>
+
+    <script type="module" src="main.js"></script>
+  </body>
+</html>

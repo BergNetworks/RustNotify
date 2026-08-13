@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-link-steam-account"
+description = "Enables the link_steam_account command without any pre-configured scope."
+commands.allow = ["link_steam_account"]
+
+[[permission]]
+identifier = "deny-link-steam-account"
+description = "Denies the link_steam_account command without any pre-configured scope."
+commands.deny = ["link_steam_account"]

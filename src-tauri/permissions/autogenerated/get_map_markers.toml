@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-get-map-markers"
+description = "Enables the get_map_markers command without any pre-configured scope."
+commands.allow = ["get_map_markers"]
+
+[[permission]]
+identifier = "deny-get-map-markers"
+description = "Denies the get_map_markers command without any pre-configured scope."
+commands.deny = ["get_map_markers"]

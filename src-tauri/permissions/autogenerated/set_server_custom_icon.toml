@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-set-server-custom-icon"
+description = "Enables the set_server_custom_icon command without any pre-configured scope."
+commands.allow = ["set_server_custom_icon"]
+
+[[permission]]
+identifier = "deny-set-server-custom-icon"
+description = "Denies the set_server_custom_icon command without any pre-configured scope."
+commands.deny = ["set_server_custom_icon"]

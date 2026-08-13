@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-set-icon-fit"
+description = "Enables the set_icon_fit command without any pre-configured scope."
+commands.allow = ["set_icon_fit"]
+
+[[permission]]
+identifier = "deny-set-icon-fit"
+description = "Denies the set_icon_fit command without any pre-configured scope."
+commands.deny = ["set_icon_fit"]

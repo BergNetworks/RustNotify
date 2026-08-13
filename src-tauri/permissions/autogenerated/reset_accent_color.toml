@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-reset-accent-color"
+description = "Enables the reset_accent_color command without any pre-configured scope."
+commands.allow = ["reset_accent_color"]
+
+[[permission]]
+identifier = "deny-reset-accent-color"
+description = "Denies the reset_accent_color command without any pre-configured scope."
+commands.deny = ["reset_accent_color"]

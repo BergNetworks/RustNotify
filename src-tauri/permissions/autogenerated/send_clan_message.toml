@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-send-clan-message"
+description = "Enables the send_clan_message command without any pre-configured scope."
+commands.allow = ["send_clan_message"]
+
+[[permission]]
+identifier = "deny-send-clan-message"
+description = "Denies the send_clan_message command without any pre-configured scope."
+commands.deny = ["send_clan_message"]

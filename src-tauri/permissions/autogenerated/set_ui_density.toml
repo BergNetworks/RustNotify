@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-set-ui-density"
+description = "Enables the set_ui_density command without any pre-configured scope."
+commands.allow = ["set_ui_density"]
+
+[[permission]]
+identifier = "deny-set-ui-density"
+description = "Denies the set_ui_density command without any pre-configured scope."
+commands.deny = ["set_ui_density"]

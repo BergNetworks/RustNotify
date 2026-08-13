@@ -1,0 +1,12 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "pairing",
+  "description": "Capability for the Steam login pairing window, which navigates to Facepunch's real login page. Kept to the single command that page needs to call.",
+  "windows": ["pairing"],
+  "remote": {
+    "urls": ["https://companion-rust.facepunch.com/*"]
+  },
+  "permissions": [
+    "allow-submit-steam-token"
+  ]
+}

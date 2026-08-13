@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-get-clan-chat"
+description = "Enables the get_clan_chat command without any pre-configured scope."
+commands.allow = ["get_clan_chat"]
+
+[[permission]]
+identifier = "deny-get-clan-chat"
+description = "Denies the get_clan_chat command without any pre-configured scope."
+commands.deny = ["get_clan_chat"]

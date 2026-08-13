@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-set-confirm-before-exit"
+description = "Enables the set_confirm_before_exit command without any pre-configured scope."
+commands.allow = ["set_confirm_before_exit"]
+
+[[permission]]
+identifier = "deny-set-confirm-before-exit"
+description = "Denies the set_confirm_before_exit command without any pre-configured scope."
+commands.deny = ["set_confirm_before_exit"]

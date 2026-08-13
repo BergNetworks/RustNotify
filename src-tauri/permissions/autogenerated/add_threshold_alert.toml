@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-add-threshold-alert"
+description = "Enables the add_threshold_alert command without any pre-configured scope."
+commands.allow = ["add_threshold_alert"]
+
+[[permission]]
+identifier = "deny-add-threshold-alert"
+description = "Denies the add_threshold_alert command without any pre-configured scope."
+commands.deny = ["add_threshold_alert"]

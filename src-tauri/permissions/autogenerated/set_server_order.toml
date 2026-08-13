@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-set-server-order"
+description = "Enables the set_server_order command without any pre-configured scope."
+commands.allow = ["set_server_order"]
+
+[[permission]]
+identifier = "deny-set-server-order"
+description = "Denies the set_server_order command without any pre-configured scope."
+commands.deny = ["set_server_order"]

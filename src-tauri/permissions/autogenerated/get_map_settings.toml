@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-get-map-settings"
+description = "Enables the get_map_settings command without any pre-configured scope."
+commands.allow = ["get_map_settings"]
+
+[[permission]]
+identifier = "deny-get-map-settings"
+description = "Denies the get_map_settings command without any pre-configured scope."
+commands.deny = ["get_map_settings"]

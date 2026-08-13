@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-set-entity-keybind"
+description = "Enables the set_entity_keybind command without any pre-configured scope."
+commands.allow = ["set_entity_keybind"]
+
+[[permission]]
+identifier = "deny-set-entity-keybind"
+description = "Denies the set_entity_keybind command without any pre-configured scope."
+commands.deny = ["set_entity_keybind"]

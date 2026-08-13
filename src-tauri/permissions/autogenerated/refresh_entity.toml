@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-refresh-entity"
+description = "Enables the refresh_entity command without any pre-configured scope."
+commands.allow = ["refresh_entity"]
+
+[[permission]]
+identifier = "deny-refresh-entity"
+description = "Denies the refresh_entity command without any pre-configured scope."
+commands.deny = ["refresh_entity"]

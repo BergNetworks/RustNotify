@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-get-team-chat"
+description = "Enables the get_team_chat command without any pre-configured scope."
+commands.allow = ["get_team_chat"]
+
+[[permission]]
+identifier = "deny-get-team-chat"
+description = "Denies the get_team_chat command without any pre-configured scope."
+commands.deny = ["get_team_chat"]
