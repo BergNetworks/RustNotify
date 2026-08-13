@@ -27,10 +27,19 @@ jobs:
         with:
           workspaces: src-tauri
 
-      - name: Install OpenSSL and protoc
+      - name: Install OpenSSL (vcpkg) and protoc
+        shell: pwsh
         run: |
-          choco install openssl -y --no-progress
           choco install protoc -y --no-progress
+
+          vcpkg install openssl:x64-windows-static-md
+          if ($LASTEXITCODE -ne 0) {
+            Write-Error "vcpkg install openssl failed"
+            exit 1
+          }
+
+          "VCPKG_ROOT=C:\vcpkg" >> $env:GITHUB_ENV
+          "VCPKGRS_TRIPLET=x64-windows-static-md" >> $env:GITHUB_ENV
 
       - name: Install frontend dependencies
         run: npm ci
@@ -40,13 +49,9 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-          OPENSSL_DIR: C:\Program Files\OpenSSL-Win64
-          OPENSSL_INCLUDE_DIR: C:\Program Files\OpenSSL-Win64\include
-          OPENSSL_LIB_DIR: C:\Program Files\OpenSSL-Win64\lib\VC\x64\MD
         with:
           tagName: ${{ github.ref_name }}
           releaseName: "RustNotify ${{ github.ref_name }}"
           releaseBody: "See CHANGELOG or commit history for details."
           releaseDraft: true
-          prerelease: ${{ contains(github.ref_name, '-') }}
+          prerelease: false

@@ -2858,7 +2858,7 @@ function openThresholdAlertsModal(server, entity) {
       </div>
     </div>
   `;
-  overlay.querySelector("h2").textContent = `Storage Alerts — ${entity.name}`;
+  overlay.querySelector("h2").textContent = `Storage Alerts - ${entity.name}`;
 
   const itemSelect = overlay.querySelector("#threshold-item-select");
   const sortedItems = [...state.items.entries()].sort((a, b) => a[1].n.localeCompare(b[1].n));

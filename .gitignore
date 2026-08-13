@@ -25,7 +25,7 @@ rustnotify.key*
 /clean_reload_check.png
 /reload_check.png
 
-# Local Claude Code session state
+# Local assistant/session state
 .claude
 
 # Editor directories and files
