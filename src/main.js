@@ -1,7 +1,5 @@
 const { invoke } = window.__TAURI__.core;
 const { listen } = window.__TAURI__.event;
-const { check: checkForUpdate } = window.__TAURI__.updater;
-const { relaunch } = window.__TAURI__.process;
 const { getVersion } = window.__TAURI__.app;
 
 const ENTITY_ICON = { 1: "🔌", 2: "🚨", 3: "📦" };
@@ -16,6 +14,7 @@ const state = {
   iconCache: new Map(),
   confirmBeforeExit: true,
   pendingUpdate: null,
+  checkPrereleaseUpdates: true,
   avatarCache: new Map(),
   steamProfileCache: new Map(),
   activeServerTab: "overview",
@@ -67,6 +66,7 @@ const MONUMENT_KEYWORDS = [
   ["arctic_base", "Arctic Research Base"],
   ["abandoned_military", "Abandoned Military Base"],
   ["airfield", "Airfield"],
+  ["apartment", "Apartment Complex"],
   ["bandit_camp", "Bandit Camp"],
   ["small_fishing_village", "Small Fishing Village"],
   ["large_fishing_village", "Large Fishing Village"],
@@ -76,10 +76,13 @@ const MONUMENT_KEYWORDS = [
   ["gas_station", "Oxum's Gas Station"],
   ["harbor", "Harbor"],
   ["junkyard", "Junkyard"],
+  ["large_barn", "Large Barn"],
   ["launch_site", "Launch Site"],
   ["lighthouse", "Lighthouse"],
   ["military_tunnel", "Military Tunnels"],
   ["mining_outpost", "Mining Outpost"],
+  ["missile_silo", "Nuclear Missile Silo"],
+  ["nuclear_silo", "Nuclear Missile Silo"],
   ["hqm_quarry", "HQM Quarry"],
   ["quarry_hqm", "HQM Quarry"],
   ["stone_quarry", "Stone Quarry"],
@@ -252,13 +255,19 @@ const NOTIF_SETTINGS_INPUTS = [
 const MONUMENT_INFO = {
   "Launch Site": {
     keycards: ["green", "red"],
-    hostile: "Heavy Scientists, Scientists, and roaming Bradley APC patrols.",
+    hostile:
+      "8 Scientists patrol the compound, clustered around the VAB's entrances and roaming the industrial yard, plus a Bradley APC that loops the perimeter road and will engage on sight.",
     radiation: {
       level: "high",
       protection:
         "~11% at the perimeter, ~25% in the main building -- but the VAB's upper-level rooms hit radiation level 52, exceeding even a full Hazmat Suit's 50% cap, so bring anti-rad pills too.",
     },
-
+    scientistLocations: [
+      "VAB entrances (all 4 doors) -- heaviest concentration, mostly Heavy Scientists",
+      "Industrial yard and factory floor between the VAB and the jump puzzle -- regular Scientists on roaming patrol",
+      "Factory roof/helipad -- 1-2 guarding the crashed helicopter and its 2 Elite Crates",
+      "Bradley APC patrols the outer perimeter road on a fixed loop and fires on anything in range, including scientists",
+    ],
     access:
       "Swipe a Green Keycard and slot 2 Electric Fuses to power the system, then a Red Keycard opens the loot complex -- any of its 4 doors lead to the same interior.",
     loot: [
@@ -272,8 +281,13 @@ const MONUMENT_INFO = {
   },
   Airfield: {
     keycards: ["green", "blue"],
-    hostile: "5-7 Scientists patrol the hangars, runway, and armory.",
+    hostile: "A small squad (roughly 3) of Scientists guards the Armory and its connecting corridors; a few more patrol the runway and hangars.",
     radiation: { level: "medium", protection: "15% protection (a mid-tier clothing set) covers it -- a Hazmat Suit isn't necessary." },
+    scientistLocations: [
+      "Armory building -- the main cluster, guarding the Red Keycard reward room",
+      "Corridors connecting the Armory to the hangars -- roaming patrol",
+      "Runway and open tarmac -- light, scattered patrol",
+    ],
     loot: ["Military crates with weapons, ammunition, and components", "The Armory holds a Red Keycard reward"],
     power: {
       how: "Charge either of the two new terminals on the control tower's 2nd floor.",
@@ -283,12 +297,22 @@ const MONUMENT_INFO = {
   },
   "Military Tunnels": {
     keycards: ["green", "blue", "red"],
-    hostile: "Around 15 armed Scientists patrol the tunnel interior.",
+    hostile:
+      "Around 25-30 armed Scientists total, patrolling in tight clusters of 4-5 rather than solo -- one of the highest scientist counts of any monument.",
     radiation: {
       level: "high",
-      protection: "25-30% protection recommended -- sources cluster in this range rather than agreeing on one exact number.",
+      protection: "11%+ covers the entrance tunnels, 25-26%+ recommended for the deeper labs and mine exits.",
     },
-    loot: ["Military-grade crates and components", "Elite loot sits behind the red-card door at the end of the puzzle chain"],
+    scientistLocations: [
+      "Overhead walkway near the main entrance -- a sentry scientist",
+      "Storage Laboratory area and Armory -- 2-3 guarding the green-card puzzle",
+      "The silo shaft -- 2 patrolling",
+      "Red train cart (elite crate area) -- a heavy guard cluster",
+      "Laboratory rooms and both exit hallways -- several more scattered through the back half",
+    ],
+    access:
+      "Green Keycard + fuse starts a timer for the Armory's Shelter 4 Storage door, a lab switch opens the blue-card readers for ~4.5 minutes, and a red-card timer switch only holds the final door open for about 10 seconds within a 10-minute window.",
+    loot: ["Military-grade crates and components", "Elite loot sits behind the red-card door at the end of the puzzle chain, plus 4 elite crates on the red train cart"],
   },
   "Power Plant": {
     keycards: ["green", "blue"],
@@ -335,28 +359,36 @@ const MONUMENT_INFO = {
     loot: ["Mid-tier crates, mostly components and mid-tier weapons", "The puzzle room also rewards a Blue Keycard"],
   },
   "Train Yard": {
-    keycards: ["blue"],
-    hostile: "Scientists patrol the yard and warehouse buildings.",
+    keycards: ["green", "blue"],
+    hostile: "Only 2 Scientists total, but they cover both approach routes -- light for a Tier 2 monument.",
     radiation: {
-      level: "medium",
-      protection: "20% protection covers most of it; a few interior towers reportedly run hotter, closer to 25%.",
+      level: "low",
+      protection: "Basic clothing is enough in most of the tower; a few interior spots run a little hotter but a full Hazmat Suit is overkill.",
     },
+    scientistLocations: [
+      "1 on the catwalk leading into the tower",
+      "1 inside the card (keycard) building",
+    ],
+    access: "Green Keycard + Blue Keycard plus an electric fuse for the fuse box at the tower's base -- the puzzle runs vertically up the tower.",
     loot: [
-      "Military crates and an Elite Crate behind the puzzle",
-      "A Red Keycard reward",
-      "A Green Keycard unlocks one extra bonus crate",
+      "Military Crates on each mid-tower floor, plus component crates throughout",
+      "An Elite Crate in the apex puzzle room at the top, behind the blue-card door",
+      "More crates spawn in the parked train cars around the base",
+      "On-site Recycler and a Tier 1 workbench",
     ],
   },
   "Giant Excavator Pit": {
     keycards: [],
-    hostile: "No card puzzle -- starting the excavator's engine draws roughly 18 Scientists to fight off.",
+    hostile: "No card puzzle -- starting the excavator's engine draws roughly 17 Scientists to fight off, all arriving at once rather than patrolling beforehand.",
     radiation: {
       level: "low",
-      protection: "~10% protection reported sufficient (burlap-tier clothing) -- less documented than most monuments here, so treat as approximate.",
+      protection: "~10% protection is enough -- a burlap set covers it.",
     },
+    scientistLocations: ["Scientists spawn in and around the excavator itself the moment its engine is started -- there's no patrol beforehand to scout."],
     loot: [
-      "Primarily a bulk-resource run -- feed it diesel to auto-mine HQM, metal, stone, and sulfur",
-      "Scattered loot on the excavator itself",
+      "Primarily a bulk-resource run -- feed it diesel to auto-mine HQM, metal, stone, and sulfur from two collection points",
+      "A handful of scattered crates around the pit, but no keycard puzzle",
+      "On-site Recycler",
     ],
   },
   "Ferry Terminal": {
@@ -364,42 +396,81 @@ const MONUMENT_INFO = {
     hostile: null,
     noteText: "No scientists and no radiation -- fully safe from NPCs (though still open-world PvP).",
     radiation: null,
-    loot: ["One of the weakest loot monuments -- basic crates, food, and scrap", "A Green Keycard sometimes turns up here as loot, not a requirement"],
+    loot: [
+      "~22 barrels and ~12 crates -- modest but not the weakest in the game",
+      "A Green Keycard sometimes turns up here as loot, not a requirement",
+      "Recycler, repair bench, and research table all on-site",
+      "The jump-puzzle tower's top platform is the single richest spot -- up to 6 barrels and 2 crates",
+    ],
   },
   "Arctic Research Base": {
     keycards: ["green", "blue"],
-    hostile: "6-8 Heavy Scientists patrol -- notably the only Scientists in the game that self-heal over time.",
+    hostile:
+      "6-8 Heavy Scientists -- notably the only Scientists in the game that self-heal over time, so focus each one down fast rather than spreading damage.",
     radiation: null,
+    scientistLocations: [
+      "Dormant on arrival -- inserting the fuse and powering the base is what triggers the Heavy Scientists to activate and defend the interior.",
+    ],
     loot: [
       "15 basic crates, 5 military crates, and 1 Elite Crate behind a Red Keycard vault",
       "The only monument that spawns snowmobiles",
+      "On-site Recycler -- the only scientist-defended monument that has one",
     ],
   },
   "Small Oil Rig": {
-    keycards: ["blue"],
-    hostile: "About 12 Scientists patrol, and hacking the Locked Crate guarantees a Chinook drop of ~6 more Heavy Scientists.",
+    keycards: ["green", "blue", "red"],
+    hostile:
+      "15 Scientists patrol across the rig's 4 levels, and hacking the code-locked crate on Level 4 starts a 15-minute timer that ends with a Chinook dropping 5-6 Heavy Scientists (5 headshots to kill, vs. 3 for a regular Scientist) -- sources don't fully agree on the exact drop count.",
     radiation: null,
-    loot: ["Military crates plus one hackable crate with high-end loot"],
+    scientistLocations: [
+      "Level 0 (base/waterline): 1",
+      "Level 1: 2",
+      "Level 2: 5 -- the heaviest concentration",
+      "Level 3: 2, guarding the green-card yellow building",
+      "Level 4 (top): 6, around the white office building and the elite/code-locked crate",
+    ],
+    access:
+      "Green Keycard opens 3 containers in the Level 3 yellow building; the Level 4 elite crate needs both Blue and Red Keycards; hacking the code-locked crate on Level 4 triggers the Chinook event (resets if all Heavies die, the crate is looted, or everyone leaves).",
+    loot: ["Military crates across all 4 levels plus one code-locked crate with high-end loot", "Scientists respawn roughly 24 minutes after being cleared"],
     power: {
       how: "Flip the new switch in the Blue-card puzzle room (needs the grid at a sufficient power stage).",
       effect: "Pumps Crude Oil to The Dome's tank at half rate for about 20 minutes.",
     },
   },
   "Large Oil Rig": {
-    keycards: ["blue", "red"],
-    hostile: "About 23 Scientists patrol, and hacking the Locked Crate guarantees a Chinook drop of 10 Heavy Scientists.",
+    keycards: ["green", "blue", "red"],
+    hostile:
+      "23 Scientists patrol across the rig's 7 levels, and hacking the code-locked crate on Level 6 starts a 15-minute timer that ends with a Chinook dropping 10 Heavy Scientists (5 headshots to kill, vs. 3 for a regular Scientist).",
     radiation: null,
-    loot: ["The best crates outside Launch Site -- 7 military crates, 3 Elite Crates, and the hackable crate"],
+    scientistLocations: [
+      "Level 0: 2",
+      "Level 1: 3",
+      "Level 2: 2",
+      "Level 3: 2, guarding the green-card containers",
+      "Level 4: 4, guarding the blue-card containers",
+      "Level 5: 3",
+      "Level 6 (top): 7 -- the heaviest concentration, guarding the red-card containers and the code-locked crate",
+    ],
+    access: "Green, Blue, and Red Keycards each gate their own container sets on Levels 3/4/6; hacking the code-locked crate on Level 6 triggers the Chinook event.",
+    loot: [
+      "The best crates outside Launch Site -- up to 14 containers on Level 6 alone, roughly 60+ across the whole rig, and the code-locked crate",
+      "Scientists respawn roughly 24 minutes after being cleared",
+    ],
     power: {
       how: "Flip the new switch in the Red-card puzzle room (needs the grid at a sufficient power stage).",
       effect: "Pumps Crude Oil to The Dome's tank at full rate for about 20 minutes -- running both rigs at once gives 1.5x combined output.",
     },
   },
   "Underwater Lab": {
-    keycards: [],
+    keycards: ["green", "blue", "red"],
     hostile:
-      "4-8 underwater Scientists patrol per dive; most loot needs no keycard, though a few modules gate specific rooms behind green/blue/red.",
+      "4-8 Scientists in hazmat suits per dive (more on labs with more modules), carrying SARs or MP5s. Blue-card modules tend to be defended harder since their loot is better.",
     radiation: null,
+    scientistLocations: [
+      "Distributed per-module rather than fixed -- larger labs (6+ modules) run toward the high end of the 4-8 range, smaller labs (2-3 modules) toward the low end",
+      "Keycard-gated modules are more heavily guarded than the basic, cardless modules",
+    ],
+    access: "Reach it via a moon pool (submarine) or a swim-through hatch (scuba gear) -- most modules need no keycard, but some gate extra loot behind green/blue/red + a fuse.",
     loot: [
       "High-value crates, most needing no keycard",
       "Lab modules are pressurized so you don't burn oxygen once inside -- just bring diving gear (or a sub) to get there and back",
@@ -421,23 +492,38 @@ const MONUMENT_INFO = {
   },
   "Abandoned Military Base": {
     keycards: [],
-    hostile: "No radiation here, unusually for its size -- but around 10 Scientists armed with LR-300s/MP5s guard it.",
+    hostile: "No radiation here, unusually for its size -- but up to 8 Scientists armed with LR-300s/MP5s patrol it at any time.",
     radiation: null,
-    loot: ["Regularly spawns 3-5 Military Crates plus component crates", "Also the MLRS heavy-vehicle spawn point"],
+    scientistLocations: [
+      "No fixed layout -- the base uses 4 procedurally-generated templates per map, so scientist and loot spots differ server to server. There are no keycard-locked rooms, so clearing scientists is the only gate to looting.",
+    ],
+    loot: [
+      "Roughly 10 barrels and 10 crates total -- component, food, medical, fuel, and vehicle-part crates",
+      "Also the MLRS heavy-vehicle spawn point (2 seats, load rockets into the rear bay)",
+    ],
   },
   "Satellite Dish": {
     keycards: ["green"],
     hostile: null,
     noteText: "No scientists guard this one.",
     radiation: { level: "low", protection: "10% protection is enough -- basic clothing, no hazmat needed." },
-    loot: ["A handful of military crates and barrels", "A primary source for a Blue Keycard via its puzzle reward"],
+    access: "1 Green Keycard + 1 electric fuse opens the puzzle reward room.",
+    loot: [
+      "Basic crates and barrels around the perimeter, plus more basic crates up the dish stairways -- no military-tier crates spawn here",
+      "2 basic crates inside the puzzle room, plus a Blue Keycard on the desk -- one of the earliest Blue Keycard sources",
+      "Recycler and research table inside the satellite foundations",
+    ],
   },
   "The Dome": {
     keycards: [],
     hostile: null,
-    noteText: "No scientists and no radiation, despite appearances.",
-    radiation: null,
-    loot: ["Several Military Crates at the top of the climb -- worthwhile, though not elite-tier"],
+    noteText: "No scientists, despite appearances.",
+    radiation: { level: "low", protection: "Light clothing (burlap-tier) is enough -- no hazmat needed." },
+    loot: [
+      "5 crates near the top -- 4 Military Crates plus 1 at the entrance -- and 5 more spread across the lower/mid interior",
+      "Crude oil and diesel barrels cluster beneath the dome itself; two small oil refineries sit in sheds around the base",
+      "Two ways up: a faster route with a risky jump, or a slower, safer climb through the support pipes",
+    ],
     power: {
       how: "Connect a vehicle's Tanker Module with the Hose Tool at one of the Sphere Tank's 3 pumps.",
       effect: "Fills the tanker with crude oil fed by both Oil Rigs -- drive to a car lift to extract it.",
@@ -446,19 +532,216 @@ const MONUMENT_INFO = {
 
   "Oxum's Gas Station": {
     keycards: [],
-    loot: ["Modest loot on its own", "Check the cave underneath for car parts"],
+    hostile: null,
+    noteText: "No scientists, no radiation -- a quick, safe roadside stop.",
+    radiation: null,
+    loot: ["Modest loot on its own -- a handful of crates and barrels", "Check the cave underneath for car parts"],
     power: {
       how: null,
       effect: "New functional powered garage door and a working car lift on-site, plus improved car-part spawns in the cave underneath.",
     },
   },
   Supermarket: {
-    keycards: [],
-    loot: ["Modest loot on its own -- mostly food and basic supplies"],
+    keycards: ["green"],
+    hostile: null,
+    noteText: "No scientists, no radiation -- one of the safest keycard stops in the game.",
+    radiation: null,
+    loot: [
+      "Roughly 5 barrels and 10 crates -- mostly food and basic supplies",
+      "A guaranteed Green Keycard plus a green military crate spawn in the card room",
+      "On-site Recycler out back",
+    ],
     power: {
       how: null,
       effect: "New powered freezer providing chilled food loot, with larger and better food-item spawns than before.",
     },
+  },
+  "Nuclear Missile Silo": {
+    keycards: ["red"],
+    hostile:
+      "The hardest single-monument PvE run in the game -- 26+ NVGM (heavy) Scientists spread across the surface and 5 underground levels, on top of a doomsday-missile launch event once you're deep enough.",
+    radiation: {
+      level: "high",
+      protection: "25%+ protection recommended throughout; stay well clear of the warhead on Level 5 to avoid rapid radiation buildup.",
+    },
+    scientistLocations: [
+      "Surface: ~4 Scientists patrolling the whole above-ground compound",
+      "Underground Level 0: 1 NVGM Scientist in Office 1",
+      "Underground Level 1: 1-2 at the stairs/platform, plus roamers -- also where you'll meet 3 more on the way back out through Lobby 1",
+      "Underground Level 2: up to 11 total -- 1 in Lobby 2-A that opens fire immediately, 8-10 more in the passthrough lobby, and several in the Admin Office gauntlet",
+      "Underground Levels 3-4: up to 2 NVGM Scientists patrolling between them",
+      "Underground Level 5 (warhead cavern): ~3 remaining -- at least 1 in Conical Passage 1, 1 patrolling near the truck, and 1 firing from below in the final passage",
+    ],
+    access: "1 Red Keycard swiped at the surface hatch plus the red button opens the primary entrance; an electric fuse powers the complex's systems.",
+    loot: [
+      "~30 crate spawns throughout, described as very high density for the monument's size",
+      "3 diesel barrels and 1 Elite Crate (in the pickup truck) on Level 5",
+      "No recyclers or workbenches anywhere inside -- loot runs, not a base-building stop",
+    ],
+  },
+  "Apartment Complex": {
+    keycards: [],
+    safeZone: true,
+    loot: [
+      "Safe zone in the common areas (lobbies, corridors, shops) -- but stepping into a rented room flips that room into a Combat Zone",
+      "Rent a room per wipe: Basement (~25 scrap + 10/day), Standard (~150 scrap + 50/day), or Penthouse (~350 scrap + 100/day) for personal storage",
+      "14 rentable vending-machine shop stalls (100 scrap + 10/hour upkeep, one per Steam account)",
+      "An Apartment Key (1,000 scrap, one-time use) lets you force entry into someone else's occupied room for a short window to raid it",
+      "Minimal ambient loot on its own -- this monument is a player-economy hub, not a loot run",
+      "Miss an upkeep payment by more than 24 hours and the room/shop is evicted, with its contents lost",
+    ],
+  },
+  "Large Barn": {
+    keycards: [],
+    safeZone: true,
+    loot: [
+      "Safe zone guarded by AI auto-turrets -- holster your weapon on entry or you'll be warned, then shot",
+      "Buy a Saddle from the Stable Shopkeeper (single ~75 scrap, double ~90 scrap) to claim a horse",
+      "Press E on a horse before claiming it -- speed and stats vary between individual horses",
+      "A comfort barrel on-site for slow healing while you shop",
+    ],
+  },
+  "The Ranch": {
+    keycards: [],
+    safeZone: true,
+    loot: [
+      "A smaller, more compact version of Large Barn -- same horse-buying function in a tighter footprint",
+      "Safe zone guarded by AI auto-turrets -- holster your weapon on entry",
+      "Buy a Saddle from the Stable Shopkeeper (single ~75 scrap, double ~90 scrap) to claim a horse",
+      "A comfort barrel on-site for slow healing",
+    ],
+  },
+  Stables: {
+    keycards: [],
+    safeZone: true,
+    loot: [
+      "Functionally the same horse-purchase monument as The Ranch -- a compact stable row behind fencing, guarded by AI auto-turrets",
+      "Buy a Saddle from the Stable Shopkeeper to claim a horse; press E to check its stats before you commit",
+    ],
+  },
+  Harbor: {
+    keycards: ["green", "blue"],
+    hostile: null,
+    noteText: "No scientists (Small or Large variant) unless the Cargo Ship happens to be docked -- otherwise fully clear of NPCs.",
+    radiation: null,
+    access:
+      "Large Harbor: Green Keycard opens the puzzle room with a Blue Keycard reward. Small Harbor: Green Keycard + an electric fuse opens its Blue Keycard puzzle room.",
+    loot: [
+      "Large Harbor: ~45 barrels, ~10 crates, a lootable Blue Keycard, a Recycler in the shipping-building courtyard, and a small oil refinery between Piers 2 and 3",
+      "Small Harbor: ~50 barrels, ~12 crates, a Recycler (moved further inland for cover in a past update), and a public oil refinery -- note it isn't secured, so anyone can use it",
+      "Both have a train-tunnel entrance and a public telephone",
+    ],
+  },
+  Junkyard: {
+    keycards: [],
+    hostile: null,
+    noteText: "No scientists and low/no radiation -- a solid first stop for brand-new players.",
+    radiation: null,
+    loot: [
+      "No keycards or puzzle -- just the magnet crane and car crusher: pick up junk cars with the crane, feed them into the crusher for scrap and components",
+      "A full crane-and-crusher run nets roughly 140+ scrap",
+      "On-site Recycler",
+    ],
+  },
+  Lighthouse: {
+    keycards: ["green"],
+    hostile: null,
+    noteText: "No scientists, no radiation, no gear required -- one of the fastest monuments in the game to clear.",
+    radiation: null,
+    loot: ["4-5 crates and about 10 mixed barrels", "A Green Keycard at the top of the internal stairs", "Full clear takes 3-5 minutes"],
+  },
+  "Mining Outpost": {
+    keycards: [],
+    hostile: null,
+    noteText: "No scientists, no radiation -- one of the only monuments with neither.",
+    radiation: null,
+    loot: [
+      "A steady spread of crates and barrels for a Tier 1 stop",
+      "A Recycler sits directly across from the repair bench -- reachable through the nearest window too, but getting boxed in inside is a common death trap",
+    ],
+  },
+  "HQM Quarry": {
+    keycards: [],
+    hostile: null,
+    noteText: "No scientists, no radiation, no puzzle -- pure resource infrastructure.",
+    radiation: null,
+    loot: [
+      "Load diesel into the quarry engine to auto-mine HQM ore -- one can of diesel runs it for ~2 minutes and yields about 100 HQM ore",
+      "Public and contested -- guard it if you're running it for raid materials",
+    ],
+  },
+  "Stone Quarry": {
+    keycards: [],
+    hostile: null,
+    noteText: "No scientists, no radiation, no puzzle -- pure resource infrastructure.",
+    radiation: null,
+    loot: [
+      "Load diesel into the quarry engine to auto-mine Stone -- one can of diesel runs it for ~2 minutes and yields about 10,000 stone",
+      "Rarely contested since stone is easy to gather by hand -- often the safest place to burn spare diesel",
+    ],
+  },
+  "Sulfur Quarry": {
+    keycards: [],
+    hostile: null,
+    noteText: "No scientists, no radiation, no puzzle -- pure resource infrastructure.",
+    radiation: null,
+    loot: [
+      "Load diesel into the quarry engine to auto-mine Sulfur ore -- one can of diesel runs it for ~2 minutes and yields about 2,000 sulfur ore",
+      "Public and contested -- guard it if you're running it for raid materials",
+    ],
+  },
+  Swamp: {
+    keycards: ["green"],
+    hostile: null,
+    noteText: "No scientists, no radiation -- also fully buildable, unusually for a monument.",
+    radiation: null,
+    loot: [
+      "Two swamp-biome cabins connected by a decayed walkway -- 2 loot crates (medical or food-type), one outside near the trade window, one inside",
+      "Sulfur and a Green Keycard turn up here as loot",
+      "You can build directly against its boardwalks/raft, so some players fold it straight into a base",
+    ],
+  },
+  Warehouse: {
+    keycards: [],
+    hostile: null,
+    noteText: "No scientists, no radiation -- a small roadside stop in the same family as Oxum's Gas Station and Supermarket.",
+    radiation: null,
+    loot: ["Modest crate and barrel spawns -- a quick stop rather than a destination"],
+  },
+  "Water Well": {
+    keycards: [],
+    hostile: null,
+    noteText: "No NPCs, no loot -- purely a landmark/water source, not worth a detour.",
+    radiation: null,
+    loot: ["No lootable crates or barrels -- just a water pump and barrel for refilling containers"],
+  },
+  Cave: {
+    keycards: [],
+    hostile: null,
+    noteText: "No scientists in any size variant (Small/Medium/Large) -- one of the few guaranteed NPC-free loot spots.",
+    radiation: null,
+    loot: ["Barrels and crates scattered through tunnels, traps, and side rooms -- quality scales loosely with cave size"],
+  },
+  "Small Fishing Village": {
+    keycards: [],
+    hostile: null,
+    noteText: "No keycard puzzle and no hostile scientists -- friendly NPCs actively prevent PvP on the docks.",
+    radiation: null,
+    loot: ["Basic crates and barrels", "Fish, boats, and a submarine for sale from the dock vendor", "On-site Recycler, no radiation"],
+  },
+  "Large Fishing Village": {
+    keycards: [],
+    hostile: null,
+    noteText: "No keycard puzzle and no hostile scientists -- friendly NPCs actively prevent PvP on the docks.",
+    radiation: null,
+    loot: ["Basic crates and barrels, more spread out than the Small variant", "Fish, boats, and a submarine for sale from the dock vendor", "On-site Recycler, no radiation"],
+  },
+  "Fishing Village": {
+    keycards: [],
+    hostile: null,
+    noteText: "No keycard puzzle and no hostile scientists -- friendly NPCs actively prevent PvP on the docks.",
+    radiation: null,
+    loot: ["Basic crates and barrels", "Fish, boats, and a submarine for sale from the dock vendor", "On-site Recycler, no radiation"],
   },
 };
 
@@ -1627,6 +1910,10 @@ function openMonumentInfoModal(name) {
     lootEl.innerHTML = "";
     if (info.access) {
       lootEl.appendChild(buildInfoSection("Access", `<p>${escapeHtml(info.access)}</p>`));
+    }
+    if (info.scientistLocations && info.scientistLocations.length > 0) {
+      const items = info.scientistLocations.map((line) => `<li>${escapeHtml(line)}</li>`).join("");
+      lootEl.appendChild(buildInfoSection("Scientist Locations", `<ul class="info-bullet-list">${items}</ul>`));
     }
     if (info.loot && info.loot.length > 0) {
       const items = info.loot.map((line) => `<li>${escapeHtml(line)}</li>`).join("");
@@ -3471,6 +3758,16 @@ function wireEvents() {
 
   el("check-update-btn").addEventListener("click", () => checkForUpdates(false));
 
+  el("check-prerelease-checkbox").addEventListener("change", async (e) => {
+    const value = e.target.checked;
+    state.checkPrereleaseUpdates = value;
+    try {
+      await invoke("set_check_prerelease_updates", { value });
+    } catch (err) {
+      showToast("Couldn't Save Setting", String(err));
+    }
+  });
+
   document.querySelectorAll(".server-tab").forEach((btn) => {
     btn.addEventListener("click", () => {
       if (btn.classList.contains("tab-disabled")) return;
@@ -3751,8 +4048,7 @@ async function checkForUpdates(silent) {
     btn.textContent = "Installing…";
     status.textContent = "Downloading and installing update…";
     try {
-      await state.pendingUpdate.downloadAndInstall();
-      await relaunch();
+      await invoke("install_pending_update");
     } catch (err) {
       status.textContent = "Update failed.";
       showToast("Update Failed", String(err));
@@ -3765,7 +4061,7 @@ async function checkForUpdates(silent) {
   btn.disabled = true;
   if (!silent) status.textContent = "Checking for updates…";
   try {
-    const update = await checkForUpdate();
+    const update = await invoke("check_for_update");
     if (update) {
       state.pendingUpdate = update;
       status.textContent = `Version ${update.version} is available.`;
@@ -3838,6 +4134,10 @@ async function loadSettings() {
 
   const version = await getVersion().catch(() => null);
   if (version) el("app-version-hint").textContent = `Version ${version}`;
+
+  state.checkPrereleaseUpdates = await invoke("get_check_prerelease_updates").catch(() => true);
+  el("check-prerelease-checkbox").checked = state.checkPrereleaseUpdates;
+
   checkForUpdates(true);
 }
 

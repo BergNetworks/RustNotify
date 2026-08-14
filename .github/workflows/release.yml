@@ -54,4 +54,4 @@ jobs:
           releaseName: "RustNotify ${{ github.ref_name }}"
           releaseBody: "See CHANGELOG or commit history for details."
           releaseDraft: true
-          prerelease: false
+          prerelease: true

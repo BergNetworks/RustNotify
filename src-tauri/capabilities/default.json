@@ -11,8 +11,6 @@
     "notification:default",
     "dialog:default",
     "global-shortcut:default",
-    "updater:default",
-    "process:default",
     "allow-link-steam-account",
     "allow-submit-steam-token",
     "allow-is-steam-linked",
@@ -71,6 +69,10 @@
     "allow-pick-custom-icon-file",
     "allow-get-icon-fit",
     "allow-set-icon-fit",
-    "allow-set-entity-keybind"
+    "allow-set-entity-keybind",
+    "allow-get-check-prerelease-updates",
+    "allow-set-check-prerelease-updates",
+    "allow-check-for-update",
+    "allow-install-pending-update"
   ]
 }

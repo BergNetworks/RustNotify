@@ -201,6 +201,8 @@ pub struct Store {
     pub ui_density: String,
     #[serde(default = "default_icon_fit")]
     pub icon_fit: String,
+    #[serde(default = "default_true")]
+    pub check_prerelease_updates: bool,
 }
 
 fn default_ui_density() -> String {
@@ -226,6 +228,7 @@ impl Default for Store {
             server_order: Vec::new(),
             ui_density: default_ui_density(),
             icon_fit: default_icon_fit(),
+            check_prerelease_updates: true,
         }
     }
 }
@@ -237,6 +240,7 @@ pub struct AppState {
     pub fcm_listener_running: std::sync::atomic::AtomicBool,
     pub http: reqwest::Client,
     pub last_alive_state: AsyncMutex<HashMap<(String, String), bool>>,
+    pub pending_update: AsyncMutex<Option<tauri_plugin_updater::Update>>,
 }
 
 impl AppState {
@@ -250,6 +254,7 @@ impl AppState {
             fcm_listener_running: std::sync::atomic::AtomicBool::new(false),
             http: reqwest::Client::new(),
             last_alive_state: AsyncMutex::new(HashMap::new()),
+            pending_update: AsyncMutex::new(None),
         }
     }
 

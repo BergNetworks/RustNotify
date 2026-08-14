@@ -1,7 +1,8 @@
 use std::sync::Arc;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder};
+use tauri_plugin_updater::UpdaterExt;
 
 use crate::fcm;
 use crate::proto::{AppEntityPayload, AppInfo, AppTeamMessage, AppTime};
@@ -1284,4 +1285,128 @@ pub fn notify_local(app: AppHandle, title: String, body: String) {
 
 fn uuid_v4() -> String {
     uuid::Uuid::new_v4().to_string()
+}
+
+const GITHUB_REPO: &str = "BergNetworks/RustNotify";
+
+#[tauri::command]
+pub async fn get_check_prerelease_updates(state: State<'_, Arc<AppState>>) -> Result<bool, String> {
+    Ok(state.store.lock().await.check_prerelease_updates)
+}
+
+#[tauri::command]
+pub async fn set_check_prerelease_updates(
+    state: State<'_, Arc<AppState>>,
+    value: bool,
+) -> Result<(), String> {
+    let state = state.inner().clone();
+    let mut store = state.store.lock().await;
+    store.check_prerelease_updates = value;
+    drop(store);
+    state.save().await;
+    Ok(())
+}
+
+#[derive(Deserialize)]
+struct GhRelease {
+    tag_name: String,
+    #[serde(default)]
+    draft: bool,
+    created_at: String,
+}
+
+/// GitHub's `/releases/latest` alias silently ignores both draft AND prerelease
+/// releases, so it can only ever resolve a stable release. When the user wants
+/// pre-release updates too, we resolve the newest published (non-draft) release
+/// of any kind ourselves via the releases list, then point the updater at that
+/// release's own `latest.json` asset directly.
+async fn resolve_update_endpoint(
+    http: &reqwest::Client,
+    include_prerelease: bool,
+) -> Result<reqwest::Url, String> {
+    let stable = reqwest::Url::parse(&format!(
+        "https://github.com/{GITHUB_REPO}/releases/latest/download/latest.json"
+    ))
+    .map_err(|e| e.to_string())?;
+
+    if !include_prerelease {
+        return Ok(stable);
+    }
+
+    let releases: Vec<GhRelease> = http
+        .get(format!("https://api.github.com/repos/{GITHUB_REPO}/releases"))
+        .header("User-Agent", "RustNotify-Updater")
+        .send()
+        .await
+        .map_err(|e| e.to_string())?
+        .json()
+        .await
+        .map_err(|e| e.to_string())?;
+
+    let newest = releases
+        .into_iter()
+        .filter(|r| !r.draft)
+        .max_by(|a, b| a.created_at.cmp(&b.created_at));
+
+    match newest {
+        Some(r) => reqwest::Url::parse(&format!(
+            "https://github.com/{GITHUB_REPO}/releases/download/{}/latest.json",
+            r.tag_name
+        ))
+        .map_err(|e| e.to_string()),
+        None => Ok(stable),
+    }
+}
+
+#[derive(Serialize)]
+pub struct UpdateInfo {
+    pub version: String,
+    pub notes: Option<String>,
+}
+
+#[tauri::command]
+pub async fn check_for_update(
+    app: AppHandle,
+    state: State<'_, Arc<AppState>>,
+) -> Result<Option<UpdateInfo>, String> {
+    let include_prerelease = state.store.lock().await.check_prerelease_updates;
+    let endpoint = resolve_update_endpoint(&state.http, include_prerelease).await?;
+
+    let updater = app
+        .updater_builder()
+        .endpoints(vec![endpoint])
+        .map_err(|e| e.to_string())?
+        .build()
+        .map_err(|e| e.to_string())?;
+
+    let update = updater.check().await.map_err(|e| e.to_string())?;
+
+    let info = update.as_ref().map(|u| UpdateInfo {
+        version: u.version.clone(),
+        notes: u.body.clone(),
+    });
+
+    *state.pending_update.lock().await = update;
+    Ok(info)
+}
+
+#[tauri::command]
+pub async fn install_pending_update(
+    app: AppHandle,
+    state: State<'_, Arc<AppState>>,
+) -> Result<(), String> {
+    let update = state
+        .pending_update
+        .lock()
+        .await
+        .take()
+        .ok_or_else(|| "No update available to install.".to_string())?;
+
+    update
+        .download_and_install(|_chunk, _total| {}, || {})
+        .await
+        .map_err(|e| e.to_string())?;
+
+    app.request_restart();
+    Ok(())
 }

@@ -27,7 +27,6 @@ pub fn run() {
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
-        .plugin(tauri_plugin_process::init())
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
                 .with_handler(|app, shortcut, event| {
@@ -196,6 +195,10 @@ pub fn run() {
             commands::get_icon_fit,
             commands::set_icon_fit,
             commands::set_entity_keybind,
+            commands::get_check_prerelease_updates,
+            commands::set_check_prerelease_updates,
+            commands::check_for_update,
+            commands::install_pending_update,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

@@ -96,6 +96,10 @@ fn main() {
         "get_icon_fit",
         "set_icon_fit",
         "set_entity_keybind",
+        "get_check_prerelease_updates",
+        "set_check_prerelease_updates",
+        "check_for_update",
+        "install_pending_update",
     ]);
 
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(app_manifest))
