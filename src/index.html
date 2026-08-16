@@ -15,6 +15,7 @@
         </div>
         <nav id="topbar-tabs">
           <button id="dashboard-tab-btn" class="topbar-tab active">Dashboard</button>
+          <button id="monuments-tab-btn" class="topbar-tab">Monuments</button>
           <button id="settings-tab-btn" class="topbar-tab">Settings</button>
         </nav>
         <button id="exit-btn" class="topbar-exit-btn" title="Exit RustNotify">Exit</button>
@@ -166,6 +167,12 @@
             </div>
           </div>
 
+          <div id="monuments-view" hidden>
+            <h1>Monuments</h1>
+            <p class="hint">Click a monument for a step-by-step walkthrough.</p>
+            <div id="monuments-grid"></div>
+          </div>
+
           <div id="settings-view" hidden>
             <h1>Settings</h1>
 
@@ -205,6 +212,15 @@
                     <button type="button" class="segmented-option" data-fit="contain">Contain (show whole image)</button>
                     <button type="button" class="segmented-option" data-fit="fill">Stretch to fill</button>
                   </div>
+                </div>
+
+                <div class="settings-subsection">
+                  <h3>Monument Images</h3>
+                  <p class="hint">Turn this off to hide monument photos everywhere in the app.</p>
+                  <label class="settings-checkbox">
+                    <input type="checkbox" id="show-monument-images-checkbox" checked />
+                    Show monument images
+                  </label>
                 </div>
               </div>
             </section>
@@ -340,6 +356,11 @@
                 <label class="settings-checkbox">
                   <input type="checkbox" id="confirm-exit-checkbox" />
                   Ask for confirmation before exiting RustNotify
+                </label>
+
+                <label class="settings-checkbox">
+                  <input type="checkbox" id="close-to-tray-checkbox" />
+                  Close to tray
                 </label>
 
                 <div class="settings-subsection">

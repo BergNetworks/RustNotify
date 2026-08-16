@@ -63,6 +63,10 @@ fn main() {
         "set_entity_content_scale",
         "get_confirm_before_exit",
         "set_confirm_before_exit",
+        "get_close_to_tray",
+        "set_close_to_tray",
+        "get_onboarding_seen",
+        "set_onboarding_seen",
         "get_accent_color",
         "set_accent_color",
         "reset_accent_color",
@@ -100,6 +104,8 @@ fn main() {
         "set_check_prerelease_updates",
         "check_for_update",
         "install_pending_update",
+        "get_show_monument_images",
+        "set_show_monument_images",
     ]);
 
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(app_manifest))

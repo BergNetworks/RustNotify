@@ -203,6 +203,12 @@ pub struct Store {
     pub icon_fit: String,
     #[serde(default = "default_true")]
     pub check_prerelease_updates: bool,
+    #[serde(default = "default_true")]
+    pub show_monument_images: bool,
+    #[serde(default)]
+    pub close_to_tray: bool,
+    #[serde(default)]
+    pub onboarding_seen: bool,
 }
 
 fn default_ui_density() -> String {
@@ -229,6 +235,9 @@ impl Default for Store {
             ui_density: default_ui_density(),
             icon_fit: default_icon_fit(),
             check_prerelease_updates: true,
+            show_monument_images: true,
+            close_to_tray: false,
+            onboarding_seen: false,
         }
     }
 }

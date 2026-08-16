@@ -37,6 +37,10 @@
     "allow-set-entity-content-scale",
     "allow-get-confirm-before-exit",
     "allow-set-confirm-before-exit",
+    "allow-get-close-to-tray",
+    "allow-set-close-to-tray",
+    "allow-get-onboarding-seen",
+    "allow-set-onboarding-seen",
     "allow-get-accent-color",
     "allow-set-accent-color",
     "allow-reset-accent-color",
@@ -73,6 +77,8 @@
     "allow-get-check-prerelease-updates",
     "allow-set-check-prerelease-updates",
     "allow-check-for-update",
-    "allow-install-pending-update"
+    "allow-install-pending-update",
+    "allow-get-show-monument-images",
+    "allow-set-show-monument-images"
   ]
 }

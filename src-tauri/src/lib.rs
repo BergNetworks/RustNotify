@@ -12,7 +12,7 @@ use std::sync::Arc;
 
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{TrayIconBuilder, TrayIconEvent};
-use tauri::{Manager, WindowEvent};
+use tauri::{Emitter, Manager, WindowEvent};
 
 use state::AppState;
 
@@ -86,6 +86,7 @@ pub fn run() {
 
             TrayIconBuilder::new()
                 .icon(app.default_window_icon().unwrap().clone())
+                .tooltip("RustNotify")
                 .menu(&tray_menu)
                 .show_menu_on_left_click(true)
                 .on_menu_event(|app, event| match event.id.as_ref() {
@@ -115,7 +116,12 @@ pub fn run() {
                     _ => {}
                 })
                 .on_tray_icon_event(|tray, event| {
-                    if let TrayIconEvent::Click { .. } = event {
+                    if let TrayIconEvent::Click {
+                        button: tauri::tray::MouseButton::Left,
+                        button_state: tauri::tray::MouseButtonState::Up,
+                        ..
+                    } = event
+                    {
                         let app = tray.app_handle();
                         if let Some(window) = app.get_webview_window("main") {
                             let _ = window.show();
@@ -130,8 +136,24 @@ pub fn run() {
         .on_window_event(|window, event| {
             if window.label() == "main" {
                 if let WindowEvent::CloseRequested { api, .. } = event {
-                    let _ = window.hide();
-                    api.prevent_close();
+                    let app = window.app_handle().clone();
+                    let window = window.clone();
+                    let state = app.state::<Arc<AppState>>();
+                    let (close_to_tray, confirm_before_exit) = state
+                        .store
+                        .try_lock()
+                        .map(|store| (store.close_to_tray, store.confirm_before_exit))
+                        .unwrap_or((true, false));
+                    if close_to_tray {
+                        let _ = window.hide();
+                        api.prevent_close();
+                    } else if confirm_before_exit {
+                        api.prevent_close();
+                        let _ = window.set_focus();
+                        let _ = app.emit("request-exit-confirm", ());
+                    } else {
+                        app.exit(0);
+                    }
                 }
             }
         })
@@ -162,6 +184,10 @@ pub fn run() {
             commands::set_entity_content_scale,
             commands::get_confirm_before_exit,
             commands::set_confirm_before_exit,
+            commands::get_close_to_tray,
+            commands::set_close_to_tray,
+            commands::get_onboarding_seen,
+            commands::set_onboarding_seen,
             commands::get_accent_color,
             commands::set_accent_color,
             commands::reset_accent_color,
@@ -199,6 +225,8 @@ pub fn run() {
             commands::set_check_prerelease_updates,
             commands::check_for_update,
             commands::install_pending_update,
+            commands::get_show_monument_images,
+            commands::set_show_monument_images,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

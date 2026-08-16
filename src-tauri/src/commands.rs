@@ -922,6 +922,39 @@ pub async fn set_confirm_before_exit(
 }
 
 #[tauri::command]
+pub async fn get_close_to_tray(state: State<'_, Arc<AppState>>) -> Result<bool, String> {
+    Ok(state.store.lock().await.close_to_tray)
+}
+
+#[tauri::command]
+pub async fn set_close_to_tray(
+    state: State<'_, Arc<AppState>>,
+    value: bool,
+) -> Result<(), String> {
+    let state = state.inner().clone();
+    let mut store = state.store.lock().await;
+    store.close_to_tray = value;
+    drop(store);
+    state.save().await;
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn get_onboarding_seen(state: State<'_, Arc<AppState>>) -> Result<bool, String> {
+    Ok(state.store.lock().await.onboarding_seen)
+}
+
+#[tauri::command]
+pub async fn set_onboarding_seen(state: State<'_, Arc<AppState>>) -> Result<(), String> {
+    let state = state.inner().clone();
+    let mut store = state.store.lock().await;
+    store.onboarding_seen = true;
+    drop(store);
+    state.save().await;
+    Ok(())
+}
+
+#[tauri::command]
 pub async fn get_accent_color(state: State<'_, Arc<AppState>>) -> Result<Option<String>, String> {
     Ok(state.store.lock().await.accent_color.clone())
 }
@@ -1315,11 +1348,6 @@ struct GhRelease {
     created_at: String,
 }
 
-/// GitHub's `/releases/latest` alias silently ignores both draft AND prerelease
-/// releases, so it can only ever resolve a stable release. When the user wants
-/// pre-release updates too, we resolve the newest published (non-draft) release
-/// of any kind ourselves via the releases list, then point the updater at that
-/// release's own `latest.json` asset directly.
 async fn resolve_update_endpoint(
     http: &reqwest::Client,
     include_prerelease: bool,
@@ -1408,5 +1436,23 @@ pub async fn install_pending_update(
         .map_err(|e| e.to_string())?;
 
     app.request_restart();
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn get_show_monument_images(state: State<'_, Arc<AppState>>) -> Result<bool, String> {
+    Ok(state.store.lock().await.show_monument_images)
+}
+
+#[tauri::command]
+pub async fn set_show_monument_images(
+    state: State<'_, Arc<AppState>>,
+    value: bool,
+) -> Result<(), String> {
+    let state = state.inner().clone();
+    let mut store = state.store.lock().await;
+    store.show_monument_images = value;
+    drop(store);
+    state.save().await;
     Ok(())
 }

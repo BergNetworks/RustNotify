@@ -13,8 +13,10 @@ const state = {
   detectedGameFolder: null,
   iconCache: new Map(),
   confirmBeforeExit: true,
+  closeToTray: false,
   pendingUpdate: null,
   checkPrereleaseUpdates: true,
+  showMonumentImages: true,
   avatarCache: new Map(),
   steamProfileCache: new Map(),
   activeServerTab: "overview",
@@ -256,28 +258,100 @@ const MONUMENT_INFO = {
   "Launch Site": {
     keycards: ["green", "red"],
     hostile:
-      "8 Scientists patrol the compound, clustered around the VAB's entrances and roaming the industrial yard, plus a Bradley APC that loops the perimeter road and will engage on sight.",
+      "8 Scientists patrol the compound, clustered around the launch building's entrances and roaming the industrial yard, plus a Bradley APC that loops the perimeter road and will engage on sight.",
     radiation: {
       level: "high",
       protection:
-        "~11% at the perimeter, ~25% in the main building -- but the VAB's upper-level rooms hit radiation level 52, exceeding even a full Hazmat Suit's 50% cap, so bring anti-rad pills too.",
+        "About 11% at the perimeter, about 25% in the main building -- but the launch building's upper-level rooms hit radiation level 52, exceeding even a full Hazmat Suit's 50% cap, so bring anti-radiation pills too.",
     },
     scientistLocations: [
-      "VAB entrances (all 4 doors) -- heaviest concentration, mostly Heavy Scientists",
-      "Industrial yard and factory floor between the VAB and the jump puzzle -- regular Scientists on roaming patrol",
+      "launch building entrances (all 4 doors) -- heaviest concentration, mostly Heavy Scientists",
+      "Industrial yard and factory floor between the launch building and the jump puzzle -- regular Scientists on roaming patrol",
       "Factory roof/helipad -- 1-2 guarding the crashed helicopter and its 2 Elite Crates",
       "Bradley APC patrols the outer perimeter road on a fixed loop and fires on anything in range, including scientists",
     ],
     access:
-      "Swipe a Green Keycard and slot 2 Electric Fuses to power the system, then a Red Keycard opens the loot complex -- any of its 4 doors lead to the same interior.",
+      "Swipe a Green Keycard and slot 2 Electric Fuses to power the system, then a Red Keycard opens the loot complex -- any of its 4 doors lead to the same interior. A full run takes about 8-12 minutes once you know the route.",
     loot: [
-      "~12 Military Crates + 4 Elite Crates across the industrial area, jump puzzle, office, and factory interior/roof",
+      "1 Military Crate at the launch crane",
+      "2 Military Crates + 1 Elite Crate in the jump puzzle under the crane",
+      "2 Military Crates in the industrial area",
+      "1 Military Crate + 1 Elite Crate in the office area",
+      "3 Military Crates inside the factory",
+      "3 Military Crates + 2 Elite Crates on the factory roof",
       "Green/Blue Keycards last 4 swipes, Red lasts 2 -- one of each covers the whole run",
     ],
     power: {
-      how: "Insert an Aiming Module + 10x Tech Trash into the new Satellite Control Computer, then pick a target location via the thruster controls.",
-      effect: "Triggers a server-wide satellite crash event -- crates spill at the impact site and need to cool down before looting.",
+      how: "Requires Power Plant at grid stage 4. Hold E on the Satellite Control Computer -> Open Inventory, and insert an MLRS Aiming Module + 10x Tech Trash to power it on.",
+      effect:
+        "Pick a satellite by payload size and remaining thruster burns, then spend those burns on the coordinate controls to steer its landing zone before locking the trajectory -- impact follows about 10 minutes later, and crates need to cool down before looting.",
     },
+    mainImage: "monument-images/launch-site/main.png",
+    walkthrough: [
+      {
+        title: "Gear up",
+        phase: "Prep & Approach",
+        text: "Full Hazmat Suit, anti-radiation pills, a mid-to-high tier weapon, and medkits. The launch building's upper rooms hit radiation level 52, past what Hazmat alone covers.",
+      },
+      {
+        title: "Approach carefully -- watch for Bradley",
+        phase: "Prep & Approach",
+        text: "The APC loops the perimeter road and engages on sight. Follow a route that keeps distance from its path rather than crossing it in the open.",
+      },
+      {
+        title: "Power the first fuse box",
+        phase: "Power the Complex",
+        text: "The first Electric Fuse box sits just inside the launch building's entrance -- slot the fuse and flip the switch to begin powering the green-card door. Expect Scientists clustered near the launch building's entrances.",
+      },
+      {
+        title: "Swipe the Green Keycard",
+        phase: "Power the Complex",
+        text: "With the first fuse powered, the green-lit door reads your Green Keycard -- swipe to continue deeper into the complex.",
+      },
+      {
+        title: "Power the second fuse box",
+        phase: "Power the Complex",
+        text: "A second fuse box and switch sit further in -- power it the same way to bring the rest of the interior online, including the red-card door.",
+      },
+      {
+        title: "Swipe the Red Keycard into the jump puzzle",
+        phase: "Jump Puzzle & Loot",
+        text: "The red-lit door inside the main building is the entrance to the jump puzzle, not a separate loot room -- once powered, swipe your Red Keycard here to climb up through the interior. It only lasts 2 swipes, so commit to the route.",
+      },
+      {
+        title: "Climb the jump puzzle and loot the windows",
+        phase: "Jump Puzzle & Loot",
+        text: "Work your way up through the jump puzzle's window rooms -- 2 Military Crates and 1 Elite Crate spawn here, plus more through the office and factory interior on the way.",
+      },
+      {
+        title: "Loot the factory roof",
+        phase: "Factory Roof",
+        text: "The jump puzzle route tops out at the factory roof -- its crashed helicopter marks the richest single spot on the monument: 3 Military Crates + 2 Elite Crates.",
+      },
+    ],
+    powerWalkthroughLabel: "Satellite Crash",
+    powerWalkthrough: [
+      {
+        title: "Find the Satellite Control Computer",
+        text: "The Cobalt Space Center building houses the Control Room and its Satellite Control Computer terminal -- this is purely for the satellite event, separate from the launch building's keycard loot run.",
+      },
+      {
+        title: "Check the power grid",
+        text: "The Satellite Control Computer needs Power Plant running at grid stage 4 before it'll accept components -- keep Power Plant's Heavy Fuses maintained if the terminal won't take input.",
+      },
+      {
+        title: "Power the terminal",
+        text: "Hold E on the Satellite Control Computer and open your inventory, then insert an MLRS Aiming Module + 10 Tech Trash to bring it online.",
+      },
+      {
+        title: "Pick a satellite and steer it",
+        text: "The terminal lists available satellites by payload size and remaining thruster burns. Spend those burns on the coordinate controls to shift or tighten the landing zone -- more fuel spent means more control, but less fuel left makes the eventual salvage more valuable.",
+      },
+      {
+        title: "Lock the trajectory",
+        text: "Once you're happy with the target, lock it in. Impact follows in about 10 minutes and triggers a server-wide crash event -- crates spill at the site and need to cool down before looting.",
+      },
+    ],
   },
   Airfield: {
     keycards: ["green", "blue"],
@@ -289,11 +363,44 @@ const MONUMENT_INFO = {
       "Runway and open tarmac -- light, scattered patrol",
     ],
     loot: ["Military crates with weapons, ammunition, and components", "The Armory holds a Red Keycard reward"],
+    access:
+      "2 Electric Fuses + Green Keycard + Blue Keycard, used in that order: fuse one powers the green door, fuse two (past it) powers the blue door and its Red Keycard reward.",
     power: {
       how: "Charge either of the two new terminals on the control tower's 2nd floor.",
       effect:
         "The smaller terminal boosts map-wide airdrop fall rate; the larger one calls a Chinook resupply crate to the airfield tarmac. Both slowly drain charge after activating.",
     },
+    mainImage: {
+      src: "monument-images/airfield/main.jpg",
+      credit: "Rust Fandom",
+      creditUrl: "https://rust.fandom.com/wiki/Airfield",
+    },
+    walkthrough: [
+      {
+        title: "Gear up and find the garage entrance",
+        text: "Bring a Green Keycard, a Blue Keycard, and 2 Electric Fuses if you already have them -- if not, this run doubles as a card-collection trip. Enter the main building on the side across the runway from the hangars, through the door inside the garage.",
+      },
+      {
+        title: "Power the first fuse box",
+        text: "Turn right into the small room just inside, slot the first fuse, and flip the switch to start the timer.",
+      },
+      {
+        title: "Swipe the Green Keycard in the tunnel",
+        text: "Head to the tunnel entrance between hangars 2 and 3, climb down the ladder, turn right, and swipe your Green Keycard at the door. One crate sits just past it.",
+      },
+      {
+        title: "Power the second fuse box",
+        text: "Turn right again and slot the second fuse to bring the blue door online.",
+      },
+      {
+        title: "Swipe the Blue Keycard for the reward room",
+        text: "Return to the blue door and swipe in -- 7 crates and a Red Keycard are waiting.",
+      },
+      {
+        title: "Watch for the Armory guards",
+        text: "About 3 Scientists patrol the Armory and its connecting corridors throughout the run -- expect resistance at any point above, not just on approach.",
+      },
+    ],
   },
   "Military Tunnels": {
     keycards: ["green", "blue", "red"],
@@ -311,8 +418,39 @@ const MONUMENT_INFO = {
       "Laboratory rooms and both exit hallways -- several more scattered through the back half",
     ],
     access:
-      "Green Keycard + fuse starts a timer for the Armory's Shelter 4 Storage door, a lab switch opens the blue-card readers for ~4.5 minutes, and a red-card timer switch only holds the final door open for about 10 seconds within a 10-minute window.",
+      "Green Keycard + fuse starts a timer for the Armory's Shelter 4 Storage door, a lab switch opens the blue-card readers for about 4.5 minutes, and a red-card timer switch only holds the final door open for about 10 seconds within a 10-minute window.",
     loot: ["Military-grade crates and components", "Elite loot sits behind the red-card door at the end of the puzzle chain, plus 4 elite crates on the red train cart"],
+    mainImage: {
+      src: "monument-images/military-tunnels/main.jpg",
+      credit: "Corrosion Hour",
+      creditUrl: "https://www.corrosionhour.com/rust-military-tunnel-monument-guide/",
+    },
+    walkthrough: [
+      {
+        title: "Suit up for radiation",
+        text: "11%+ protection covers the entrance tunnels; bump that to 25-26%+ before pushing into the deeper labs and mine exits.",
+      },
+      {
+        title: "Push in slow past the main entrance",
+        text: "A sentry Scientist watches the overhead walkway right at the entrance -- clear it before advancing. About 25-30 Scientists total patrol the tunnels in tight clusters of 4-5, so don't round a corner into a full group blind.",
+      },
+      {
+        title: "Find the Armory and power the green door",
+        text: "Past the entrance, the tunnel opens into the Storage Laboratory area -- the Armory sits off this section, guarded by 2-3 Scientists. Its fuse box and timer switch power the green-card door; slot the fuse, flip the switch, and swipe green to start the timer on the Shelter 4 Storage door.",
+      },
+      {
+        title: "Flip the lab switch",
+        text: "Continue into the Laboratory rooms and find the switch that unlocks the blue-card readers -- it stays open for about 4.5 minutes, so time your blue-card run around this window rather than wandering first.",
+      },
+      {
+        title: "Find the red-card reader and commit to the sprint",
+        text: "Further in, near the silo shaft (2 Scientists patrol here), a red-card timer switch and reader sit together. The final door only holds open for about 10 seconds within a 10-minute window, so plan your route to the red train cart before you swipe.",
+      },
+      {
+        title: "Hit the red train cart",
+        text: "The train cart with the crashed fuselage holds 4 Elite Crates behind a heavy Scientist guard -- worth clearing out. It's near both exit hallways, which have several more Scientists scattered through the back half of the tunnels.",
+      },
+    ],
   },
   "Power Plant": {
     keycards: ["green", "blue"],
@@ -321,7 +459,7 @@ const MONUMENT_INFO = {
     radiation: {
       level: "high",
       protection:
-        "~25% covers the puzzle building itself, but the Blue Card room/cooling tower is lethal-tier -- exceeding even a full Hazmat Suit's 50% cap, so bring anti-rad pills. No single published number like Launch Site's here, so treat this room as extreme regardless.",
+        "About 25% covers the puzzle building itself, but the blue-card room and cooling tower are lethal-tier -- exceeding even a full Hazmat Suit's 50% cap, so bring anti-radiation pills. There's no single published number like Launch Site's here, so treat this room as extreme regardless.",
     },
 
     access:
@@ -334,10 +472,35 @@ const MONUMENT_INFO = {
     ],
 
     power: {
-      how: "Insert Heavy Fuses (found in loot crates and Underwater Lab) into the new Heavy Fuse box in the green-card room -- each fuse burns about 2h40m before needing replacement.",
+      how: "Insert Heavy Fuses (found in loot crates and Underwater Lab) into the new Heavy Fuse box in the green-card room -- each fuse burns for about 2 hours 40 minutes before needing replacement.",
       effect:
-        "Ground zero for the map-wide power grid. A new Red Recycler here runs at 75% efficiency (vs. 50-60% for ordinary outdoor recyclers). More fuses installed across the map raises the grid's power stage, unlocking the features below at other monuments and boosting every outdoor recycler's efficiency.",
+        "Ground zero for the map-wide power grid. A new Red Recycler here runs at 75% efficiency, compared to 50-60% for ordinary outdoor recyclers. More fuses installed across the map raises the grid's power stage, unlocking the features below at other monuments and boosting every outdoor recycler's efficiency.",
     },
+    mainImage: {
+      src: "monument-images/power-plant/main.jpg",
+      credit: "Rust Fandom",
+      creditUrl: "https://rust.fandom.com/wiki/Power_Plant",
+    },
+    walkthrough: [
+      { title: "Flip the first switch", text: "In the 3-story corner building, find the switch under the stairs and flip it." },
+      {
+        title: "Flip the second switch and start the timer",
+        text: "Move diagonally across the monument to the small red building with the slanted roof, flip its switch, then trigger the timer.",
+      },
+      {
+        title: "Swipe the Green Keycard",
+        text: "Head to the big grey building's left side and swipe green -- 1-3 crates and 5 barrels are inside. A third switch sits on the first floor; flip it too.",
+      },
+      { title: "Power the fuse box", text: "Climb the stairs past the blue door, turn left, and slot the single Electric Fuse." },
+      {
+        title: "Swipe the Blue Keycard",
+        text: "Return to the blue door and swipe in for 4 crates and a Red Keycard. No scientists defend any of this -- the danger here is other players, not NPCs.",
+      },
+      {
+        title: "Feed the power grid",
+        text: "Separately from the loot puzzle, insert Heavy Fuses into the Heavy Fuse box in the green-card room to help raise the map-wide power grid stage. This doesn't gate any loot here -- it's a server-wide contribution, not a personal reward step.",
+      },
+    ],
   },
   "Water Treatment Plant": {
     keycards: ["blue"],
@@ -345,11 +508,33 @@ const MONUMENT_INFO = {
     noteText: "No scientist defenders -- one of the easiest Tier 2 monuments to solo.",
     radiation: { level: "medium", protection: "15-20% protection (mid-tier clothing) is enough." },
     loot: ["Military crates, a Red Keycard reward, and an Elite Crate"],
+    access: "1 Electric Fuse + 1 Blue Keycard -- a rotating blast-door wheel mechanism gates the entrance, not a card reader.",
     power: {
       how: "Insert a gear (consumed on use) into each of the two new gearboxes, then spin the valve wheel to pressurize the tank.",
       effect:
         "Clears blockages and restores water flow to pipes/dispensers across the map -- 15,000 units per station, including one inside the plant itself. Needs periodic re-maintenance as gears deplete.",
     },
+    mainImage: {
+      src: "monument-images/water-treatment-plant/main.jpg",
+      credit: "EIP Gaming",
+      creditUrl: "https://eip.gg/rust/guides/water-treatment-plant-monument-guide/",
+    },
+    walkthrough: [
+      { title: "Open the blast doors", text: "At the center building, hold E on the wheel until the two blast doors rise enough to duck under." },
+      { title: "Loot the entry room", text: "4 crates sit just inside." },
+      {
+        title: "Power the fuse box and start the timer",
+        text: "Head upstairs, slot the Electric Fuse, and start the clock -- the rest of this run is timed from here.",
+      },
+      {
+        title: "Swipe the Blue Keycard",
+        text: "Continue to the second floor of the adjoining building and swipe blue -- 6 crates plus a Red Keycard on the office desk are the reward.",
+      },
+      {
+        title: "Flip the exit switch",
+        text: "Find the switch near the Red Keycard's desk and flip it to reopen the blue doorway for a clean exit. No scientists defend any of this monument.",
+      },
+    ],
   },
   "Sewer Branch": {
     keycards: ["green"],
@@ -357,6 +542,20 @@ const MONUMENT_INFO = {
     noteText: "No scientist defenders -- a good beginner keycard run.",
     radiation: { level: "low", protection: "10-15% protection is enough -- light clothing covers it." },
     loot: ["Mid-tier crates, mostly components and mid-tier weapons", "The puzzle room also rewards a Blue Keycard"],
+    access: "1 Electric Fuse + 1 Green Keycard -- the shortest, simplest keycard puzzle in the game.",
+    walkthrough: [
+      { title: "Power the fuse box", text: "At the red building, slot the fuse and flip the switch." },
+      { title: "Head down the tunnel", text: "Exit and go down the tunnel facing the ladder, then left." },
+      {
+        title: "Swipe the Green Keycard",
+        text: "About 3 crates and a Blue Keycard on a desk are the reward -- one of the earliest reliable Blue Keycard sources in a run. No scientists guard any of this.",
+      },
+    ],
+    mainImage: {
+      src: "monument-images/sewer-branch/main.jpg",
+      credit: "EIP Gaming",
+      creditUrl: "https://eip.gg/rust/guides/sewer-branch-monument-guide/",
+    },
   },
   "Train Yard": {
     keycards: ["green", "blue"],
@@ -371,10 +570,40 @@ const MONUMENT_INFO = {
     ],
     access: "Green Keycard + Blue Keycard plus an electric fuse for the fuse box at the tower's base -- the puzzle runs vertically up the tower.",
     loot: [
-      "Military Crates on each mid-tower floor, plus component crates throughout",
-      "An Elite Crate in the apex puzzle room at the top, behind the blue-card door",
+      "1 crate + 3 barrels behind the green-card door, 9 crates + a Red Keycard behind the blue-card door at the top",
       "More crates spawn in the parked train cars around the base",
       "On-site Recycler and a Tier 1 workbench",
+    ],
+    mainImage: {
+      src: "monument-images/train-yard/main.jpg",
+      credit: "Rust Fandom",
+      creditUrl: "https://rust.fandom.com/wiki/Train_Yard",
+    },
+    walkthrough: [
+      {
+        title: "Flip the first switch in the Generator Building",
+        text: "This is where one of the monument's 2 Scientists is most often posted -- clear the area and flip the switch to start the puzzle.",
+      },
+      {
+        title: "Clear the Tower Building and flip the second switch",
+        text: "Fight up through the Tower Building to its switch and flip it quickly -- the power window it opens is short.",
+      },
+      {
+        title: "Place the fuse in the Main Building",
+        text: "Head to the Main Building and slot the Electric Fuse to finish powering the puzzle.",
+      },
+      {
+        title: "Swipe the Green Keycard",
+        text: "Climb one floor and swipe green for 1 crate and 3 barrels.",
+      },
+      {
+        title: "Swipe the Blue Keycard",
+        text: "Climb another floor and swipe blue for 9 crates and a Red Keycard. Outside the puzzle, only 2 Scientists patrol the whole monument -- one on the entry catwalk, one in the card building.",
+      },
+      {
+        title: "Optional: run the train car unloader",
+        text: "With a spare Green Keycard, a spare fuse, and about 40 Low Grade Fuel, dock oil-tanker or trough train cars under the unloading chute and use the Switch Tower's buttons to drain them for extra loot -- a repeatable side activity, not required for the main puzzle.",
+      },
     ],
   },
   "Giant Excavator Pit": {
@@ -404,23 +633,51 @@ const MONUMENT_INFO = {
     ],
   },
   "Arctic Research Base": {
-    keycards: ["green", "blue"],
+    keycards: ["blue"],
     hostile:
-      "6-8 Heavy Scientists -- notably the only Scientists in the game that self-heal over time, so focus each one down fast rather than spreading damage.",
+      "6-8 winter-camo Heavy Scientists -- notably the only Scientists in the game that self-heal over time, so focus each one down fast rather than spreading damage.",
     radiation: null,
     scientistLocations: [
-      "Dormant on arrival -- inserting the fuse and powering the base is what triggers the Heavy Scientists to activate and defend the interior.",
+      "Patrol throughout the base from the start -- unlike most keycard monuments there's no dormant/power-on trigger here.",
     ],
+    access: "1 Blue Keycard, no fuse -- two separate Blue Card Rooms near the base's center, no green or red tier involved.",
     loot: [
-      "15 basic crates, 5 military crates, and 1 Elite Crate behind a Red Keycard vault",
-      "The only monument that spawns snowmobiles",
+      "15 basic crates and 5 military crates",
+      "One Blue Card Room holds a snowmobile (feed it Low Grade Fuel to claim it); the other has a Red Keycard sitting as loot only, not required for anything here",
       "On-site Recycler -- the only scientist-defended monument that has one",
+    ],
+    mainImage: {
+      src: "monument-images/arctic-research-base/main.jpg",
+      credit: "EIP Gaming",
+      creditUrl: "https://eip.gg/rust/guides/arctic-research-base-monument/",
+    },
+    walkthrough: [
+      {
+        title: "Bring warm clothing",
+        text: "No radiation here, but it's the snow biome -- cold exposure is the real hazard. A parka or coat set does the job.",
+      },
+      {
+        title: "Clear the scientists fast",
+        text: "6-8 winter-camo Scientists patrol the base, and this is the only monument where Scientists heal themselves over time -- focus each one down before moving to the next rather than spreading damage.",
+      },
+      {
+        title: "Swipe into the Blue Card Rooms",
+        text: "Just a Blue Keycard, no fuse needed. Two Blue Card Rooms sit near the base's center -- swipe both.",
+      },
+      {
+        title: "Grab the snowmobile and the Red Keycard",
+        text: "One Blue Card Room holds a snowmobile -- feed it Low Grade Fuel to claim it. The other has a Red Keycard sitting as loot, not required anywhere, just a good pickup.",
+      },
+      {
+        title: "Loot the rest",
+        text: "15 basic crates, 5 military crates, and generous Low Grade Fuel/food spawns, plus the only Recycler on a scientist-defended monument.",
+      },
     ],
   },
   "Small Oil Rig": {
     keycards: ["green", "blue", "red"],
     hostile:
-      "15 Scientists patrol across the rig's 4 levels, and hacking the code-locked crate on Level 4 starts a 15-minute timer that ends with a Chinook dropping 5-6 Heavy Scientists (5 headshots to kill, vs. 3 for a regular Scientist) -- sources don't fully agree on the exact drop count.",
+      "15 Scientists patrol across the rig's 4 levels, and hacking the code-locked crate on Level 4 starts a 15-minute timer that ends with a Chinook dropping 5-6 Heavy Scientists (these take 5 headshots to kill, compared to 3 for a regular Scientist) -- sources don't fully agree on the exact drop count.",
     radiation: null,
     scientistLocations: [
       "Level 0 (base/waterline): 1",
@@ -436,11 +693,39 @@ const MONUMENT_INFO = {
       how: "Flip the new switch in the Blue-card puzzle room (needs the grid at a sufficient power stage).",
       effect: "Pumps Crude Oil to The Dome's tank at half rate for about 20 minutes.",
     },
+    mainImage: {
+      src: "monument-images/small-oil-rig/main.jpg",
+      credit: "Rust Fandom",
+      creditUrl: "https://rust.fandom.com/wiki/Oil_Rig",
+    },
+    walkthrough: [
+      {
+        title: "Get out to the rig",
+        text: "Bring a boat if it isn't near shore -- no keycard is needed just to board, so you can start clearing from the waterline right away.",
+      },
+      {
+        title: "Clear level by level",
+        text: "15 Scientists total across the rig: 1 at the base/waterline, 2 on Level 1, 5 on Level 2 (the heaviest concentration), 2 on Level 3, and 6 on Level 4. Fight your way up floor by floor rather than rushing straight to the top and getting surrounded.",
+      },
+      {
+        title: "Swipe the Green Keycard in the yellow building",
+        text: "Level 3's yellow building is where the green-card containers are -- 2 Scientists guard this floor. Swipe in for 3 containers' worth of loot.",
+      },
+      {
+        title: "Blue + Red for the elite crate",
+        text: "On Level 4, the white office building holds the elite crate, but it takes both a Blue and a Red Keycard together to unlock -- 6 Scientists patrol this top floor around the building and the code-locked crate.",
+      },
+      {
+        title: "Decide on the Chinook event",
+        text: "The code-locked crate is also on Level 4. Hacking it starts a 15-minute timer that ends with a Chinook dropping 5-6 Heavy Scientists (these take 5 headshots to kill, compared to 3 for a regular Scientist) -- only trigger it if you're ready for that fight. It resets if all the Heavy Scientists die, the crate gets looted, or everyone leaves.",
+      },
+      { title: "Loot and leave", text: "Scientists respawn in about 24 minutes after a clear -- don't linger on the rig past that window." },
+    ],
   },
   "Large Oil Rig": {
     keycards: ["green", "blue", "red"],
     hostile:
-      "23 Scientists patrol across the rig's 7 levels, and hacking the code-locked crate on Level 6 starts a 15-minute timer that ends with a Chinook dropping 10 Heavy Scientists (5 headshots to kill, vs. 3 for a regular Scientist).",
+      "23 Scientists patrol across the rig's 7 levels, and hacking the code-locked crate on Level 6 starts a 15-minute timer that ends with a Chinook dropping 10 Heavy Scientists (these take 5 headshots to kill, compared to 3 for a regular Scientist).",
     radiation: null,
     scientistLocations: [
       "Level 0: 2",
@@ -460,6 +745,37 @@ const MONUMENT_INFO = {
       how: "Flip the new switch in the Red-card puzzle room (needs the grid at a sufficient power stage).",
       effect: "Pumps Crude Oil to The Dome's tank at full rate for about 20 minutes -- running both rigs at once gives 1.5x combined output.",
     },
+    mainImage: {
+      src: "monument-images/large-oil-rig/main.jpg",
+      credit: "Corrosion Hour",
+      creditUrl: "https://www.corrosionhour.com/rust-large-oil-rig-monument-guide/",
+    },
+    walkthrough: [
+      {
+        title: "Prepare for a real fight",
+        text: "23 Scientists patrol across 7 levels here -- the hardest oil rig by a wide margin. Bring a full team, full ammo, and expect a long clear.",
+      },
+      {
+        title: "Work up the levels",
+        text: "Scientists thin out unevenly as you climb: 2 on Level 0, 3 on Level 1, 2 on Level 2, 2 on Level 3, 4 on Level 4, 3 on Level 5, and 7 on Level 6 at the top -- the heaviest concentration. Clear floor by floor rather than skipping straight to the top and missing the rest.",
+      },
+      {
+        title: "Swipe the Green, Blue, and Red keycard rooms",
+        text: "Each color gates its own container set: green on Level 3, blue on Level 4, red on Level 6. Bring all three cards to clear every room in one pass.",
+      },
+      {
+        title: "Hack the crate",
+        text: "The code-locked crate sits on Level 6 alongside the red-card containers. Hacking it starts a 15-minute timer that ends with a Chinook dropping 10 Heavy Scientists -- clear and secure a safe area on that floor first.",
+      },
+      {
+        title: "Grab the big loot",
+        text: "Up to 14 containers on Level 6 alone, roughly 60+ across the whole rig -- the best crate density outside Launch Site. Scientists respawn about 24 minutes after a clear.",
+      },
+      {
+        title: "Watch for other teams",
+        text: "Oil rigs are a common flashpoint for fights with other players -- expect company on the water and the deck, especially once the Chinook alarm sounds and draws attention from across the map.",
+      },
+    ],
   },
   "Underwater Lab": {
     keycards: ["green", "blue", "red"],
@@ -472,13 +788,40 @@ const MONUMENT_INFO = {
     ],
     access: "Reach it via a moon pool (submarine) or a swim-through hatch (scuba gear) -- most modules need no keycard, but some gate extra loot behind green/blue/red + a fuse.",
     loot: [
-      "High-value crates, most needing no keycard",
-      "Lab modules are pressurized so you don't burn oxygen once inside -- just bring diving gear (or a sub) to get there and back",
+      "High-value crates, most needing no keycard, with Elite Crates rolling noticeably better than a land green/blue puzzle",
+      "Interior rooms are pressurized so you don't burn oxygen once inside, but the connecting corridors between modules are still flooded -- air pockets there refill your tank",
     ],
     power: {
       how: null,
       effect: "No structural changes, but its crates are now a confirmed drop source for Heavy Fuses -- the item that powers Power Plant's new grid.",
     },
+    mainImage: {
+      src: "monument-images/underwater-lab/main.jpg",
+      credit: "Facepunch Studios",
+      creditUrl: "https://rustly.com/monuments/underwater-labs/",
+    },
+    walkthrough: [
+      {
+        title: "Gear up before diving",
+        text: "Bring a full set of keycards -- they don't reliably respawn inside -- plus scuba gear or a submarine. A submarine gets you straight in via a moon pool; scuba gear means swimming to a hatch instead.",
+      },
+      {
+        title: "Watch your oxygen in the flooded sections",
+        text: "Interior rooms are pressurized and safe to breathe in, but the connecting corridors are still flooded -- air pockets there refill your tank, so plan your route between them.",
+      },
+      {
+        title: "Clear each module as you go",
+        text: "4-8 Scientists in hazmat suits total, more on larger labs. Blue-card modules are defended harder since their loot is better.",
+      },
+      {
+        title: "Work the card chain",
+        text: "Most modules need no card at all; green/blue/red-gated modules hold progressively better loot, the same tiering as land monuments.",
+      },
+      {
+        title: "Loot and surface carefully",
+        text: "Elite Crates here roll noticeably better than a land green/blue puzzle. Retrace your route -- or use a fresh air pocket -- to make it back to the surface.",
+      },
+    ],
   },
   Outpost: {
     keycards: [],
@@ -513,6 +856,26 @@ const MONUMENT_INFO = {
       "2 basic crates inside the puzzle room, plus a Blue Keycard on the desk -- one of the earliest Blue Keycard sources",
       "Recycler and research table inside the satellite foundations",
     ],
+    mainImage: {
+      src: "monument-images/satellite-dish/main.jpg",
+      credit: "Corrosion Hour",
+      creditUrl: "https://www.corrosionhour.com/rust-satellite-monument-guide-by-jfarr/",
+    },
+    walkthrough: [
+      { title: "Head to the two metal sheds", text: "Away from the direction the big dish points, you'll find two small metal shacks close together." },
+      {
+        title: "Power it and swipe green",
+        text: "The first shed has the fuse box -- insert your fuse and flip the outside switch. The second shed has the green-card reader -- swipe to open.",
+      },
+      {
+        title: "Loot the puzzle room",
+        text: "2 basic crates plus a Blue Keycard on the desk -- one of the earliest Blue Keycard sources in a run. A red button by the door reopens it if it swings shut.",
+      },
+      {
+        title: "Grab the rest",
+        text: "Basic crates scattered around the perimeter and up the dish stairways (no military-tier loot here), plus a Recycler and research table at the base.",
+      },
+    ],
   },
   "The Dome": {
     keycards: [],
@@ -542,13 +905,13 @@ const MONUMENT_INFO = {
     },
   },
   Supermarket: {
-    keycards: ["green"],
+    keycards: [],
     hostile: null,
-    noteText: "No scientists, no radiation -- one of the safest keycard stops in the game.",
+    noteText: "No scientists, no radiation, no locked doors -- one of the safest early loot stops in the game.",
     radiation: null,
     loot: [
       "Roughly 5 barrels and 10 crates -- mostly food and basic supplies",
-      "A guaranteed Green Keycard plus a green military crate spawn in the card room",
+      "A guaranteed Green Keycard spawns on a desk, freely accessible -- not gated behind a puzzle, just a good place to pick one up",
       "On-site Recycler out back",
     ],
     power: {
@@ -559,17 +922,17 @@ const MONUMENT_INFO = {
   "Nuclear Missile Silo": {
     keycards: ["red"],
     hostile:
-      "The hardest single-monument PvE run in the game -- 26+ NVGM (heavy) Scientists spread across the surface and 5 underground levels, on top of a doomsday-missile launch event once you're deep enough.",
+      "The hardest single-monument run against Scientists in the game -- 26+ heavily-armored Scientists spread across the surface and 5 underground levels, on top of a doomsday-missile launch event once you're deep enough.",
     radiation: {
       level: "high",
       protection: "25%+ protection recommended throughout; stay well clear of the warhead on Level 5 to avoid rapid radiation buildup.",
     },
     scientistLocations: [
       "Surface: ~4 Scientists patrolling the whole above-ground compound",
-      "Underground Level 0: 1 NVGM Scientist in Office 1",
+      "Underground Level 0: 1 heavily-armored Scientist in Office 1",
       "Underground Level 1: 1-2 at the stairs/platform, plus roamers -- also where you'll meet 3 more on the way back out through Lobby 1",
       "Underground Level 2: up to 11 total -- 1 in Lobby 2-A that opens fire immediately, 8-10 more in the passthrough lobby, and several in the Admin Office gauntlet",
-      "Underground Levels 3-4: up to 2 NVGM Scientists patrolling between them",
+      "Underground Levels 3-4: up to 2 heavily-armored Scientists patrolling between them",
       "Underground Level 5 (warhead cavern): ~3 remaining -- at least 1 in Conical Passage 1, 1 patrolling near the truck, and 1 firing from below in the final passage",
     ],
     access: "1 Red Keycard swiped at the surface hatch plus the red button opens the primary entrance; an electric fuse powers the complex's systems.",
@@ -577,6 +940,49 @@ const MONUMENT_INFO = {
       "~30 crate spawns throughout, described as very high density for the monument's size",
       "3 diesel barrels and 1 Elite Crate (in the pickup truck) on Level 5",
       "No recyclers or workbenches anywhere inside -- loot runs, not a base-building stop",
+    ],
+    mainImage: {
+      src: "monument-images/nuclear-missile-silo/main.jpg",
+      credit: "Corrosion Hour",
+      creditUrl: "https://www.corrosionhour.com/rust-nuclear-missile-silo-monument-guide/",
+    },
+    walkthrough: [
+      {
+        title: "Full hazmat, full loadout",
+        text: "25%+ radiation protection minimum, 200+ rounds of mid-tier ammo, and 6-8 medkits -- this is the hardest single-monument run in the game, and running out of supplies mid-descent is a common way to die here.",
+      },
+      {
+        title: "Clear the surface",
+        text: "About 4 Scientists patrol the above-ground compound before you even reach the hatch -- clear them before you're committed to fighting underground too.",
+      },
+      {
+        title: "Swipe in at the hatch",
+        text: "1 Red Keycard plus the red button at the surface hatch opens the primary entrance; an Electric Fuse powers the complex's systems once you're inside.",
+      },
+      {
+        title: "Push through Levels 0-1",
+        text: "A single heavily-armored Scientist holds Office 1 on Level 0. Level 1 has 1-2 more at the stairs and platform plus roamers -- this is also where you'll meet Scientists again on the way back out through Lobby 1.",
+      },
+      {
+        title: "Descend carefully through Level 2",
+        text: "This is the worst chokepoint in the whole silo -- up to 11 Scientists total, including one in Lobby 2-A that opens fire the instant you enter, 8-10 more in the passthrough lobby, and several scattered through the Admin Office gauntlet.",
+      },
+      {
+        title: "Clear Levels 3-4",
+        text: "Only about 2 heavily-armored Scientists patrol between these two levels -- a breather compared to Level 2, but stay alert.",
+      },
+      {
+        title: "Push to Level 5 and loot the warhead cavern",
+        text: "About 3 Scientists remain here -- one in Conical Passage 1, one patrolling near the pickup truck, and one firing from below in the final passage. The truck itself holds 3 diesel barrels and 1 Elite Crate, the best loot on the level.",
+      },
+      {
+        title: "Don't loiter near the warhead",
+        text: "Radiation stacks fast the closer you stay to it -- grab the truck's loot and move on rather than lingering in the cavern.",
+      },
+      {
+        title: "Fight your way back out",
+        text: "Lobby 1 on the return route re-populates with 3 more heavily-armored Scientists -- don't assume the path you cleared on the way in is still clear.",
+      },
     ],
   },
   "Apartment Complex": {
@@ -625,11 +1031,38 @@ const MONUMENT_INFO = {
     noteText: "No scientists (Small or Large variant) unless the Cargo Ship happens to be docked -- otherwise fully clear of NPCs.",
     radiation: null,
     access:
-      "Large Harbor: Green Keycard opens the puzzle room with a Blue Keycard reward. Small Harbor: Green Keycard + an electric fuse opens its Blue Keycard puzzle room.",
+      "Both variants: 1 Electric Fuse to power the puzzle shed's switch, then a Green Keycard to unlock the room -- inside is a Blue Keycard as a reward, not a requirement. Small Harbor's green-card access is timed, so don't linger between doors.",
     loot: [
-      "Large Harbor: ~45 barrels, ~10 crates, a lootable Blue Keycard, a Recycler in the shipping-building courtyard, and a small oil refinery between Piers 2 and 3",
-      "Small Harbor: ~50 barrels, ~12 crates, a Recycler (moved further inland for cover in a past update), and a public oil refinery -- note it isn't secured, so anyone can use it",
+      "Large Harbor: about 45 barrels, about 10 crates, a lootable Blue Keycard, a Recycler in the shipping-building courtyard, and a small oil refinery between Piers 2 and 3",
+      "Small Harbor: about 50 barrels, about 12 crates, a Recycler (moved further inland for cover in a past update), and a public oil refinery -- note it isn't secured, so anyone can use it",
       "Both have a train-tunnel entrance and a public telephone",
+    ],
+    mainImage: {
+      src: "monument-images/harbor/main.jpg",
+      credit: "Corrosion Hour",
+      creditUrl: "https://www.corrosionhour.com/rust-large-harbor-monument-guide/",
+    },
+    walkthrough: [
+      {
+        title: "Find the puzzle shed",
+        text: "Large Harbor: near the center, past a 6-wheeled truck and two large fuel tanks. Small Harbor: same setup, marked on the map near D11/H2. Both have an outside switch and an inside fuse box.",
+      },
+      {
+        title: "Power it",
+        text: "Insert your Electric Fuse in the fuse box, then flip the switch outside.",
+      },
+      {
+        title: "Swipe the Green Keycard",
+        text: "A second small building nearby has a glowing green keypad -- swipe to unlock it. On Small Harbor this access is temporary, so don't dawdle.",
+      },
+      {
+        title: "Collect the Blue Keycard reward",
+        text: "The room you just opened with the Green Keycard holds crates plus a Blue Keycard sitting on a desk -- the blue card is a reward you find here, not something you needed to get in.",
+      },
+      {
+        title: "Grab the rest",
+        text: "Large Harbor: about 45 barrels, about 10 crates, a Recycler in the shipping-building courtyard, a small oil refinery between Piers 2 and 3. Small Harbor: about 50 barrels, about 12 crates, a Recycler moved inland, an unsecured public oil refinery. Both have a train-tunnel entrance and a public telephone.",
+      },
     ],
   },
   Junkyard: {
@@ -644,11 +1077,11 @@ const MONUMENT_INFO = {
     ],
   },
   Lighthouse: {
-    keycards: ["green"],
+    keycards: [],
     hostile: null,
-    noteText: "No scientists, no radiation, no gear required -- one of the fastest monuments in the game to clear.",
+    noteText: "No scientists, no radiation, no gear required, and no keycard doors -- one of the fastest monuments in the game to clear.",
     radiation: null,
-    loot: ["4-5 crates and about 10 mixed barrels", "A Green Keycard at the top of the internal stairs", "Full clear takes 3-5 minutes"],
+    loot: ["4-5 crates and about 10 mixed barrels", "A Green Keycard sometimes spawns as loot at the top of the internal stairs -- not required to get in", "Full clear takes 3-5 minutes"],
   },
   "Mining Outpost": {
     keycards: [],
@@ -691,13 +1124,13 @@ const MONUMENT_INFO = {
     ],
   },
   Swamp: {
-    keycards: ["green"],
+    keycards: [],
     hostile: null,
-    noteText: "No scientists, no radiation -- also fully buildable, unusually for a monument.",
+    noteText: "No scientists, no radiation, no keycard doors -- also fully buildable, unusually for a monument.",
     radiation: null,
     loot: [
       "Two swamp-biome cabins connected by a decayed walkway -- 2 loot crates (medical or food-type), one outside near the trade window, one inside",
-      "Sulfur and a Green Keycard turn up here as loot",
+      "Sulfur and a Green Keycard sometimes turn up here as loot -- not required to get in",
       "You can build directly against its boardwalks/raft, so some players fold it straight into a base",
     ],
   },
@@ -745,6 +1178,23 @@ const MONUMENT_INFO = {
   },
 };
 
+const CARD_MONUMENT_NAMES = [
+  "Launch Site",
+  "Airfield",
+  "Military Tunnels",
+  "Power Plant",
+  "Water Treatment Plant",
+  "Sewer Branch",
+  "Train Yard",
+  "Arctic Research Base",
+  "Small Oil Rig",
+  "Large Oil Rig",
+  "Underwater Lab",
+  "Satellite Dish",
+  "Nuclear Missile Silo",
+  "Harbor",
+];
+
 function monumentInfoFor(name) {
   if (MONUMENT_INFO[name]) return MONUMENT_INFO[name];
   const key = Object.keys(MONUMENT_INFO).find((k) => name.includes(k) || k.includes(name));
@@ -752,10 +1202,33 @@ function monumentInfoFor(name) {
 }
 
 const KEYCARD_META = {
-  green: { icon: "🟩", label: "Green Keycard" },
-  blue: { icon: "🟦", label: "Blue Keycard" },
-  red: { icon: "🟥", label: "Red Keycard" },
+  green: { icon: "🟩", label: "Green Keycard", shortname: "keycard_green" },
+  blue: { icon: "🟦", label: "Blue Keycard", shortname: "keycard_blue" },
+  red: { icon: "🟥", label: "Red Keycard", shortname: "keycard_red" },
 };
+
+function keycardChipHtml(tier) {
+  const meta = KEYCARD_META[tier];
+  if (!meta) return "";
+  return `<span class="keycard-chip ${tier}" data-tier="${tier}"><span class="keycard-chip-icon">${meta.icon}</span>${escapeHtml(meta.label)}</span>`;
+}
+
+function hydrateKeycardChipIcons(root) {
+  root.querySelectorAll(".keycard-chip[data-tier]").forEach((chip) => {
+    const meta = KEYCARD_META[chip.dataset.tier];
+    if (!meta) return;
+    getItemIcon(meta.shortname).then((src) => {
+      if (!src) return;
+      const iconEl = chip.querySelector(".keycard-chip-icon");
+      if (!iconEl) return;
+      iconEl.innerHTML = "";
+      const img = document.createElement("img");
+      img.src = src;
+      img.alt = "";
+      iconEl.appendChild(img);
+    });
+  });
+}
 
 function applyMapSettings() {
   const root = document.documentElement.style;
@@ -1183,10 +1656,22 @@ function showNoServerView() {
   el("server-view").hidden = true;
 }
 
+const TOPBAR_TABS = ["dashboard", "monuments", "settings"];
+
+function setActiveTopbarTab(name) {
+  for (const tab of TOPBAR_TABS) {
+    el(`${tab}-tab-btn`).classList.toggle("active", tab === name);
+  }
+  el("monuments-view").hidden = name !== "monuments";
+  el("settings-view").hidden = name !== "settings";
+  if (name !== "dashboard") {
+    el("no-server-view").hidden = true;
+    el("server-view").hidden = true;
+  }
+}
+
 function showDashboardTab() {
-  el("dashboard-tab-btn").classList.add("active");
-  el("settings-tab-btn").classList.remove("active");
-  el("settings-view").hidden = true;
+  setActiveTopbarTab("dashboard");
   if (state.activeServerId) {
     el("server-view").hidden = false;
     el("no-server-view").hidden = true;
@@ -1195,12 +1680,13 @@ function showDashboardTab() {
   }
 }
 
+function showMonumentsTab() {
+  setActiveTopbarTab("monuments");
+  renderMonumentsGrid();
+}
+
 function showSettingsTab() {
-  el("dashboard-tab-btn").classList.remove("active");
-  el("settings-tab-btn").classList.add("active");
-  el("no-server-view").hidden = true;
-  el("server-view").hidden = true;
-  el("settings-view").hidden = false;
+  setActiveTopbarTab("settings");
 }
 
 function openExitConfirm() {
@@ -1211,8 +1697,8 @@ function openExitConfirm() {
       <h2>Exit RustNotify?</h2>
       <p>
         This fully closes the app, including background pairing/alarm
-        notifications. Closing the window with the titlebar X instead just
-        minimizes it to the system tray.
+        notifications. If you'd rather the titlebar X minimize to the system
+        tray instead of closing, turn on "Close to tray" in Settings.
       </p>
       <label class="settings-checkbox">
         <input type="checkbox" id="dont-ask-exit-checkbox" />
@@ -1242,6 +1728,88 @@ function openExitConfirm() {
   });
 }
 
+function openOnboardingModal() {
+  const overlay = document.createElement("div");
+  overlay.className = "modal-overlay";
+  overlay.innerHTML = `
+    <div class="modal-box">
+      <h2>Pull item icons from your Rust install?</h2>
+      <p>
+        RustNotify can read real in-game icons straight out of your local
+        Rust game files -- keycards, alarms, switches, and other devices show
+        their actual icon instead of a placeholder.
+      </p>
+      <p class="hint">
+        This only reads image files already on your computer; nothing is
+        uploaded anywhere. You can turn this on, off, or point it at a
+        different folder anytime from Settings.
+      </p>
+      <div class="modal-actions">
+        <button class="settings-btn" id="onboarding-skip-btn">Not now</button>
+        <button class="settings-btn" id="onboarding-browse-btn">Choose folder...</button>
+        <button class="primary-btn" id="onboarding-detect-btn">Auto-detect</button>
+      </div>
+    </div>
+  `;
+  document.body.appendChild(overlay);
+
+  const finish = async () => {
+    overlay.remove();
+    await invoke("set_onboarding_seen").catch(() => {});
+  };
+
+  overlay.addEventListener("click", (e) => {
+    if (e.target === overlay) finish();
+  });
+  overlay.querySelector("#onboarding-skip-btn").addEventListener("click", finish);
+
+  overlay.querySelector("#onboarding-detect-btn").addEventListener("click", async (e) => {
+    const btn = e.currentTarget;
+    btn.disabled = true;
+    try {
+      const found = state.detectedGameFolder || (await invoke("detect_game_folder"));
+      if (!found) {
+        showToast("Not Found", "Couldn't find a Rust install automatically. Try Choose Folder instead.");
+        btn.disabled = false;
+        return;
+      }
+      await invoke("set_game_folder", { path: found });
+      await applyGameFolder(found);
+      await finish();
+    } catch (err) {
+      showToast("Setup Failed", String(err));
+      btn.disabled = false;
+    }
+  });
+
+  overlay.querySelector("#onboarding-browse-btn").addEventListener("click", async (e) => {
+    const btn = e.currentTarget;
+    btn.disabled = true;
+    try {
+      const picked = await invoke("pick_game_folder");
+      if (picked) {
+        await applyGameFolder(picked);
+        await finish();
+      }
+    } catch (err) {
+      showToast("Setup Failed", String(err));
+    } finally {
+      btn.disabled = false;
+    }
+  });
+}
+
+async function maybeShowOnboarding() {
+  const seen = await invoke("get_onboarding_seen").catch(() => true);
+  if (seen) return;
+  const gameFolder = await invoke("get_game_folder").catch(() => null);
+  if (gameFolder) {
+    await invoke("set_onboarding_seen").catch(() => {});
+    return;
+  }
+  openOnboardingModal();
+}
+
 async function selectServer(id) {
   state.activeServerId = id;
   state.mapZoom = 1;
@@ -1249,9 +1817,7 @@ async function selectServer(id) {
   state.mapPanY = 0;
   document.querySelectorAll(".server-tab").forEach((btn) => btn.classList.remove("tab-disabled"));
   renderSidebar();
-  el("dashboard-tab-btn").classList.add("active");
-  el("settings-tab-btn").classList.remove("active");
-  el("settings-view").hidden = true;
+  setActiveTopbarTab("dashboard");
   el("no-server-view").hidden = true;
   el("server-view").hidden = false;
 
@@ -1893,15 +2459,9 @@ function openMonumentInfoModal(name) {
 
     const keycardsEl = overlay.querySelector(".monument-keycards");
     if (info.keycards && info.keycards.length > 0) {
-      for (const tier of info.keycards) {
-        const meta = KEYCARD_META[tier];
-        if (!meta) continue;
-        const chip = document.createElement("span");
-        chip.className = `keycard-chip ${tier}`;
-        chip.textContent = `${meta.icon} ${meta.label}`;
-        keycardsEl.appendChild(chip);
-      }
+      keycardsEl.innerHTML = info.keycards.map((tier) => keycardChipHtml(tier)).join("");
       if (keycardsEl.children.length === 0) keycardsEl.remove();
+      else hydrateKeycardChipIcons(keycardsEl);
     } else {
       keycardsEl.remove();
     }
@@ -1947,6 +2507,194 @@ function openMonumentInfoModal(name) {
     if (e.target === overlay) close();
   });
   overlay.querySelector("#monument-close-btn").addEventListener("click", close);
+}
+
+function mainImageRef(info) {
+  if (!info || !info.mainImage) return null;
+  if (typeof info.mainImage === "string") return { src: info.mainImage, credit: null, creditUrl: null };
+  return info.mainImage;
+}
+
+function imageCreditHtml(img) {
+  if (!img || !img.credit) return "";
+  const label = `📷 ${escapeHtml(img.credit)}`;
+  return img.creditUrl
+    ? `<a class="image-credit" href="${escapeHtml(img.creditUrl)}" target="_blank" rel="noopener noreferrer">${label} ↗</a>`
+    : `<span class="image-credit">${label}</span>`;
+}
+
+function openImageLightbox(src, label, img) {
+  const overlay = document.createElement("div");
+  overlay.className = "modal-overlay lightbox-overlay";
+  overlay.innerHTML = `
+    <figure>
+      <img src="${escapeHtml(src)}" alt="" />
+      ${label || (img && img.credit) ? `<figcaption>${label ? escapeHtml(label) : ""}${imageCreditHtml(img)}</figcaption>` : ""}
+    </figure>
+  `;
+  document.body.appendChild(overlay);
+  overlay.addEventListener("click", () => overlay.remove());
+}
+
+function monumentCardImageSrc(info) {
+  if (!state.showMonumentImages) return null;
+  const ref = mainImageRef(info);
+  return ref ? ref.src : null;
+}
+
+function renderMonumentsGrid() {
+  const grid = el("monuments-grid");
+  grid.innerHTML = "";
+  for (const name of CARD_MONUMENT_NAMES) {
+    const card = document.createElement("button");
+    card.type = "button";
+    card.className = "monument-grid-card";
+    const url = monumentCardImageSrc(monumentInfoFor(name));
+    card.innerHTML = `
+      <div class="monument-grid-card-image">
+        ${url ? `<img src="${escapeHtml(url)}" alt="" />` : `<span class="monument-grid-card-placeholder">🗺️</span>`}
+      </div>
+      <span class="monument-grid-card-name">${escapeHtml(name)}</span>
+    `;
+    if (url) {
+      card.querySelector("img").addEventListener("error", (e) => {
+        e.target.replaceWith(Object.assign(document.createElement("span"), { className: "monument-grid-card-placeholder", textContent: "🗺️" }));
+      });
+    }
+    card.addEventListener("click", () => openWalkthroughModal(name));
+    grid.appendChild(card);
+  }
+}
+
+function buildRailFacts(info, mode) {
+  const rows = [];
+  if (mode === "run") {
+    if (info.keycards && info.keycards.length > 0) {
+      const chips = info.keycards.map((tier) => keycardChipHtml(tier)).join("");
+      if (chips) rows.push({ label: "Keycards", value: chips });
+    }
+    if (info.hostile) rows.push({ label: "Hostiles", value: escapeHtml(info.hostile) });
+    if (info.radiation && info.radiation.protection) {
+      const level = info.radiation.level ? info.radiation.level.charAt(0).toUpperCase() + info.radiation.level.slice(1) : "";
+      rows.push({ label: level ? `${level} Radiation` : "Radiation", value: escapeHtml(info.radiation.protection) });
+    }
+    if (info.access) rows.push({ label: "Access", value: escapeHtml(info.access) });
+  } else if (mode === "power" && info.power) {
+    if (info.power.how) rows.push({ label: "How to Activate", value: escapeHtml(info.power.how) });
+    if (info.power.effect) rows.push({ label: "Effect", value: escapeHtml(info.power.effect) });
+  }
+  return rows.map((r) => `<div class="walkthrough-rail-fact"><div class="walkthrough-rail-fact-label">${r.label}</div><div class="walkthrough-rail-fact-value">${r.value}</div></div>`).join("");
+}
+
+function buildReferenceRailPanel(panelEl, name, info, steps, mainRef, factsMode) {
+  panelEl.innerHTML = `
+    <div class="walkthrough-modal-body">
+      <aside class="walkthrough-rail">
+        ${mainRef ? `<div class="walkthrough-rail-hero"><img src="${escapeHtml(mainRef.src)}" alt="" /></div>` : ""}
+        <div class="walkthrough-rail-facts">${buildRailFacts(info || {}, factsMode)}</div>
+      </aside>
+      <div class="walkthrough-article"></div>
+    </div>
+  `;
+  hydrateKeycardChipIcons(panelEl);
+
+  if (mainRef) {
+    panelEl.querySelector(".walkthrough-rail-hero img").addEventListener("click", () => openImageLightbox(mainRef.src, name, mainRef));
+  }
+
+  const article = panelEl.querySelector(".walkthrough-article");
+  steps.forEach((step, i) => {
+    const stepEl = document.createElement("div");
+    stepEl.className = "walkthrough-article-step";
+    stepEl.innerHTML = `
+      <div class="walkthrough-article-step-head">
+        <span class="walkthrough-article-step-num">${String(i + 1).padStart(2, "0")}</span>
+        <h4>${escapeHtml(step.title)}</h4>
+      </div>
+      <p>${escapeHtml(step.text)}</p>
+    `;
+    article.appendChild(stepEl);
+  });
+}
+
+function openWalkthroughModal(name) {
+  const info = monumentInfoFor(name);
+  const steps = (info && info.walkthrough) || [];
+  const powerSteps = (info && info.powerWalkthrough) || [];
+  const hasPowerWalkthrough = powerSteps.length > 0;
+
+  const overlay = document.createElement("div");
+  overlay.className = "modal-overlay";
+
+  const close = () => {
+    overlay.remove();
+    renderMonumentsGrid();
+  };
+
+  if (steps.length === 0) {
+    overlay.innerHTML = `
+      <div class="modal-box walkthrough-modal walkthrough-modal-empty">
+        <div class="walkthrough-modal-header">
+          <h2></h2>
+          <button type="button" class="walkthrough-modal-close" id="walkthrough-close-btn" title="Close">✕</button>
+        </div>
+        <div class="walkthrough-empty-body">
+          <p class="empty-panel-hint">No walkthrough written yet for this monument.</p>
+        </div>
+      </div>
+    `;
+    overlay.querySelector("h2").textContent = name;
+    document.body.appendChild(overlay);
+    overlay.addEventListener("click", (e) => {
+      if (e.target === overlay) close();
+    });
+    overlay.querySelector("#walkthrough-close-btn").addEventListener("click", close);
+    return;
+  }
+
+  overlay.innerHTML = `
+    <div class="modal-box walkthrough-modal">
+      <div class="walkthrough-modal-header">
+        <h2></h2>
+        <button type="button" class="walkthrough-modal-close" id="walkthrough-close-btn" title="Close">✕</button>
+      </div>
+      ${
+        hasPowerWalkthrough
+          ? `<div class="monument-tabs walkthrough-tabs">
+        <button type="button" class="monument-tab active" data-tab="walkthrough">Walkthrough</button>
+        <button type="button" class="monument-tab" data-tab="power">${escapeHtml(info.powerWalkthroughLabel || "Power & New Additions")}</button>
+      </div>`
+          : ""
+      }
+      <div class="walkthrough-tab-panel" data-panel="walkthrough"></div>
+      ${hasPowerWalkthrough ? `<div class="walkthrough-tab-panel" data-panel="power" hidden></div>` : ""}
+    </div>
+  `;
+  overlay.querySelector("h2").textContent = name;
+
+  const mainRef = state.showMonumentImages ? mainImageRef(info) : null;
+  buildReferenceRailPanel(overlay.querySelector('.walkthrough-tab-panel[data-panel="walkthrough"]'), name, info, steps, mainRef, "run");
+
+  if (hasPowerWalkthrough) {
+    buildReferenceRailPanel(overlay.querySelector('.walkthrough-tab-panel[data-panel="power"]'), name, info, powerSteps, null, "power");
+
+    const tabBtns = overlay.querySelectorAll(".monument-tab");
+    const tabPanels = overlay.querySelectorAll(".walkthrough-tab-panel");
+    tabBtns.forEach((btn) => {
+      btn.addEventListener("click", () => {
+        tabBtns.forEach((b) => b.classList.toggle("active", b === btn));
+        tabPanels.forEach((panel) => {
+          panel.hidden = panel.dataset.panel !== btn.dataset.tab;
+        });
+      });
+    });
+  }
+
+  document.body.appendChild(overlay);
+  overlay.addEventListener("click", (e) => {
+    if (e.target === overlay) close();
+  });
+  overlay.querySelector("#walkthrough-close-btn").addEventListener("click", close);
 }
 
 function renderMapMarkers(server) {
@@ -3655,6 +4403,11 @@ function wireEvents() {
     showToast("Steam Linked", "Your Steam account is now linked to RustNotify.");
   });
 
+  listen("request-exit-confirm", () => {
+    if (document.querySelector(".modal-overlay")) return;
+    openExitConfirm();
+  });
+
   listen("rustplus-broadcast", (event) => {
     const { server_id, broadcast } = event.payload;
     if (server_id !== state.activeServerId) return;
@@ -3736,6 +4489,7 @@ function wireEvents() {
   });
 
   el("dashboard-tab-btn").addEventListener("click", showDashboardTab);
+  el("monuments-tab-btn").addEventListener("click", showMonumentsTab);
   el("settings-tab-btn").addEventListener("click", showSettingsTab);
 
   el("exit-btn").addEventListener("click", async () => {
@@ -3756,6 +4510,16 @@ function wireEvents() {
     }
   });
 
+  el("close-to-tray-checkbox").addEventListener("change", async (e) => {
+    const value = e.target.checked;
+    state.closeToTray = value;
+    try {
+      await invoke("set_close_to_tray", { value });
+    } catch (err) {
+      showToast("Couldn't Save Setting", String(err));
+    }
+  });
+
   el("check-update-btn").addEventListener("click", () => checkForUpdates(false));
 
   el("check-prerelease-checkbox").addEventListener("change", async (e) => {
@@ -3763,6 +4527,16 @@ function wireEvents() {
     state.checkPrereleaseUpdates = value;
     try {
       await invoke("set_check_prerelease_updates", { value });
+    } catch (err) {
+      showToast("Couldn't Save Setting", String(err));
+    }
+  });
+
+  el("show-monument-images-checkbox").addEventListener("change", async (e) => {
+    const value = e.target.checked;
+    state.showMonumentImages = value;
+    try {
+      await invoke("set_show_monument_images", { value });
     } catch (err) {
       showToast("Couldn't Save Setting", String(err));
     }
@@ -4080,6 +4854,9 @@ async function loadSettings() {
   state.confirmBeforeExit = await invoke("get_confirm_before_exit").catch(() => true);
   el("confirm-exit-checkbox").checked = state.confirmBeforeExit;
 
+  state.closeToTray = await invoke("get_close_to_tray").catch(() => false);
+  el("close-to-tray-checkbox").checked = state.closeToTray;
+
   const savedAccent = await invoke("get_accent_color").catch(() => null);
   if (savedAccent) {
     applyAccentTheme(savedAccent);
@@ -4138,6 +4915,9 @@ async function loadSettings() {
   state.checkPrereleaseUpdates = await invoke("get_check_prerelease_updates").catch(() => true);
   el("check-prerelease-checkbox").checked = state.checkPrereleaseUpdates;
 
+  state.showMonumentImages = await invoke("get_show_monument_images").catch(() => true);
+  el("show-monument-images-checkbox").checked = state.showMonumentImages;
+
   checkForUpdates(true);
 }
 
@@ -4149,4 +4929,5 @@ window.addEventListener("DOMContentLoaded", async () => {
   state.serverOrder = await invoke("get_server_order").catch(() => []);
   await updateSteamStatus();
   await refreshServers();
+  await maybeShowOnboarding();
 });
