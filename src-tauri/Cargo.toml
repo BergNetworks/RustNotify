@@ -1,6 +1,6 @@
 [package]
 name = "rustnotify"
-version = "1.0.0-beta.3"
+version = "1.0.0-beta.4"
 description = "Rust+ companion app for Windows"
 authors = ["you"]
 edition = "2021"
