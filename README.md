@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="src-tauri/icons/128x128.png" width="96" height="96" alt="RustNotify icon" />
+<img src="logo-large.png" width="160" height="160" alt="RustNotify icon" />
 
 # RustNotify
 
@@ -47,6 +47,11 @@ RustNotify pairs with your Rust servers the same way the official Rust+ mobile a
 - Drop your own **custom labeled pins** anywhere on the map.
 - Toggle teammate positions, grid lines, monument labels, and train tunnels independently - your choices persist across restarts.
 
+### 🗿 Monuments
+- A dedicated Monuments tab covering the monuments that actually need a keycard to loot - no filler.
+- Step-by-step walkthroughs for each one, written in plain language rather than Rust jargon.
+- A real reference photo per monument, sourced and credited to where it came from.
+
 ### 👥 Team & Clan
 - Live team member list with positions, health, and status.
 - Full **death history** per server, with a configurable retention limit.
@@ -55,19 +60,22 @@ RustNotify pairs with your Rust servers the same way the official Rust+ mobile a
 
 ### 🔔 Notifications
 - Native Windows desktop notifications for the events you care about: server paired, device paired, alarm triggers, teammate deaths, and storage threshold alerts - each toggle independent.
+- The system tray icon itself tells you at a glance whether anything's waiting - it switches color the moment a notification comes in and clears back to idle as soon as you bring the app back into focus.
 
 ### 🎨 Customization
 - Pick an accent color and the whole UI re-themes around it.
 - **UI Density** control (Compact / Normal / Spacious) for the whole app.
 - Server icon fit mode (Cover / Contain / Stretch).
 - Collapsible Settings sections so you only see what you're configuring.
-- Real item icons pulled from your local Rust install for Storage Monitor contents.
+- Real item icons pulled from your local Rust install - Storage Monitor contents, keycards, and more - with a first-run prompt to link your install (or skip it, and turn it on later from Settings).
+- **Close to tray** toggle - choose whether the titlebar X fully exits the app or just minimizes it.
 
 ### 🕵️ Privacy
 - **Streamer mode** masks server names and every player's name/avatar (team, clan, chat, and map) throughout the app - flip it on before you go live.
 
 ### 🔄 Auto-Updates
 - Checks GitHub Releases on launch and lets you download & install new versions in one click, no manual reinstall required.
+- **Check for pre-release updates** toggle in Settings, on by default while the app is still in beta.
 
 ## Installation
 

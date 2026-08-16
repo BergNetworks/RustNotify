@@ -84,8 +84,8 @@ pub fn run() {
             let separator = PredefinedMenuItem::separator(app)?;
             let tray_menu = Menu::with_items(app, &[&show_hide, &link_steam, &separator, &quit])?;
 
-            TrayIconBuilder::new()
-                .icon(app.default_window_icon().unwrap().clone())
+            TrayIconBuilder::with_id("main")
+                .icon(notify::idle_icon())
                 .tooltip("RustNotify")
                 .menu(&tray_menu)
                 .show_menu_on_left_click(true)
@@ -95,6 +95,7 @@ pub fn run() {
                             let _ = window.show();
                             let _ = window.set_focus();
                         }
+                        notify::mark_seen(app);
                     }
                     "link_steam" => {
                         if let Some(window) = app.get_webview_window("main") {
@@ -127,6 +128,7 @@ pub fn run() {
                             let _ = window.show();
                             let _ = window.set_focus();
                         }
+                        notify::mark_seen(app);
                     }
                 })
                 .build(app)?;
@@ -135,6 +137,9 @@ pub fn run() {
         })
         .on_window_event(|window, event| {
             if window.label() == "main" {
+                if let WindowEvent::Focused(true) = event {
+                    notify::mark_seen(&window.app_handle().clone());
+                }
                 if let WindowEvent::CloseRequested { api, .. } = event {
                     let app = window.app_handle().clone();
                     let window = window.clone();

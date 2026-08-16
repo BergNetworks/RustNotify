@@ -250,6 +250,7 @@ pub struct AppState {
     pub http: reqwest::Client,
     pub last_alive_state: AsyncMutex<HashMap<(String, String), bool>>,
     pub pending_update: AsyncMutex<Option<tauri_plugin_updater::Update>>,
+    pub has_unseen_notifications: std::sync::atomic::AtomicBool,
 }
 
 impl AppState {
@@ -264,6 +265,7 @@ impl AppState {
             http: reqwest::Client::new(),
             last_alive_state: AsyncMutex::new(HashMap::new()),
             pending_update: AsyncMutex::new(None),
+            has_unseen_notifications: std::sync::atomic::AtomicBool::new(false),
         }
     }
 
